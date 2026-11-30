@@ -8442,24 +8442,34 @@ function renderArrastre(){
     headRow.appendChild(btnGroup);
     section.appendChild(headRow);
 
-    const vueltaLine = document.createElement('div');
-    vueltaLine.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--amber-ink);margin:8px 0 8px;';
-    vueltaLine.textContent = vueltaTxt;
-    section.appendChild(vueltaLine);
-
-    // Cuándo se vació la lista de cada categoría por empezar vuelta nueva (solo Conocimientos).
+    // Vueltas del grupo. Conocimientos (graves + menos graves + leves) se enseña como lista, con la vuelta de
+    // cada categoría y el día en que se vació su lista al empezar vuelta nueva; el resto, en una sola línea.
     let borradoTxt = '';
     if(group.pools.indexOf('graves') >= 0){
-      const nombres = {mgraves:'menos graves', graves:'graves', leves:'leves'};
-      const partes = ['mgraves','graves','leves'].map(pk=>{
-        const d = pools[pk].lapDesde;
-        return nombres[pk]+' '+(d ? 'el '+formatFechaEs(d) : 'aún no (sigue la vuelta 1)');
+      const nombres = {graves:'Graves', mgraves:'Menos graves', leves:'Leves'};
+      const box = document.createElement('div');
+      box.style.cssText = 'margin:10px 0 12px;padding:10px 14px;border-left:4px solid var(--amber);background:rgba(0,0,0,.04);border-radius:6px;color:var(--amber-ink);';
+      const tit = document.createElement('div');
+      tit.style.cssText = 'font-weight:700;font-size:15px;margin-bottom:6px;';
+      tit.textContent = 'Vuelta actual y último borrado de temas';
+      box.appendChild(tit);
+      const copiaLineas = [];
+      ['graves','mgraves','leves'].forEach(pk=>{
+        const p = pools[pk];
+        const borrado = p.lapDesde ? 'temas borrados el '+formatFechaEs(p.lapDesde) : 'aún no se ha borrado nada (sigue la vuelta 1)';
+        const li = document.createElement('div');
+        li.style.cssText = 'font-size:14px;line-height:1.6;';
+        li.innerHTML = '– <strong>'+nombres[pk]+'</strong> · vuelta '+p.lap+' · '+borrado;
+        box.appendChild(li);
+        copiaLineas.push('- '+nombres[pk]+' · vuelta '+p.lap+' · '+borrado);
       });
-      borradoTxt = '🧹 Temas borrados al empezar vuelta nueva: '+partes.join(' · ');
-      const borradoLine = document.createElement('div');
-      borradoLine.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--amber-ink);margin:0 0 8px;';
-      borradoLine.textContent = borradoTxt;
-      section.appendChild(borradoLine);
+      borradoTxt = copiaLineas.join('\n');
+      section.appendChild(box);
+    } else {
+      const vueltaLine = document.createElement('div');
+      vueltaLine.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--amber-ink);margin:8px 0 8px;';
+      vueltaLine.textContent = vueltaTxt;
+      section.appendChild(vueltaLine);
     }
 
     const sub = document.createElement('div'); sub.className='sub'; sub.style.marginBottom='10px';
@@ -8642,7 +8652,7 @@ function renderArrastre(){
       section.appendChild(resetBtn);
 
       copyBtn.onclick = ()=>{
-        const lines = [group.title.replace(/<[^>]+>/g,'')+' — '+vueltaTxt];
+        const lines = [group.title.replace(/<[^>]+>/g,'')+(borradoTxt ? '' : ' — '+vueltaTxt)];
         if(borradoTxt) lines.push(borradoTxt);
         clusters.forEach(cluster=>{
           if(cluster.items.length === 1){
