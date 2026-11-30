@@ -8058,15 +8058,25 @@ function computeArrastreData(asOfDayKey, acumulado){
   const reiniciosArr = reiniciosPorCat();
   const reiniciosHechos = {};
   const poolVacio = ()=>({lap:1, items:{}, seenKeys:{}, pasadas:{}});
+  // Vuelta de Conocimientos por EVENTOS: una vuelta nueva empieza cuando vuelve a salir el bloque 1 azul
+  // (graves), el bloque 6 azul (menos graves) o el leve 1 — o el bloque 1 / 6 unificado si ya es unificado.
+  // n = visitas ya contadas en esa categoría (la primera vez no cuenta como «vuelta nueva»).
+  const lapInfo = {graves:{lap:1,n:0}, mgraves:{lap:1,n:0}, leves:{lap:1,n:0}};
+  function marcaInicio(pk, esInicio){
+    const li = lapInfo[pk];
+    if(esInicio && li.n > 0) li.lap++;
+    li.n++;
+    return li.lap;
+  }
   function aplicarReiniciosArrastre(dayKey){
     REINICIO_CATS.forEach(c=>{
       const lista = reiniciosArr[c.key];
       if(!Array.isArray(lista) || !lista.length) return;
       while((reiniciosHechos[c.key] || 0) < lista.length && dayKey >= lista[reiniciosHechos[c.key] || 0]){
         reiniciosHechos[c.key] = (reiniciosHechos[c.key] || 0) + 1;
-        if(c.key === 'graves'){ bq.gIdx = 0; bq.gSkip = {}; gUnits = 0; GRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); pools.graves = poolVacio(); }
-        else if(c.key === 'mgraves'){ bq.mgIdx = 0; bq.mgSkip = {}; mgUnits = 0; MGRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); pools.mgraves = poolVacio(); }
-        else if(c.key === 'leves'){ lq.lIdx = 0; lq.lSkip = {}; Object.keys(leveAppear).forEach(q=>{ leveAppear[q] = 0; }); pools.leves = poolVacio(); }
+        if(c.key === 'graves'){ bq.gIdx = 0; bq.gSkip = {}; gUnits = 0; GRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); pools.graves = poolVacio(); lapInfo.graves = {lap:1,n:0}; }
+        else if(c.key === 'mgraves'){ bq.mgIdx = 0; bq.mgSkip = {}; mgUnits = 0; MGRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); pools.mgraves = poolVacio(); lapInfo.mgraves = {lap:1,n:0}; }
+        else if(c.key === 'leves'){ lq.lIdx = 0; lq.lSkip = {}; Object.keys(leveAppear).forEach(q=>{ leveAppear[q] = 0; }); pools.leves = poolVacio(); lapInfo.leves = {lap:1,n:0}; }
         else if(c.key === 'ingles'){ lq.iIdx = 0; lq.iSkip = {}; pools.ingles = poolVacio(); }
         else if(c.key === 'psico'){ lq.pIdx = 0; lq.pSkip = {}; pools.psico = poolVacio(); }
         // iexam / oexam no entran en el Arrastre
@@ -8096,8 +8106,8 @@ function computeArrastreData(asOfDayKey, acumulado){
       const n = sel.bloque, fam = bqFamilia(n);
       const pk = fam==='g' ? 'graves' : 'mgraves';
       const ord = fam==='g' ? GRAVES_ORDER : MGRAVES_ORDER;
-      const lap = Math.floor((fam==='g' ? gUnits : mgUnits) / (2*ord.length)) + 1;
       const color = unif ? 'unificado' : ((blockTurn[n] % 2 === 0) ? 'azul' : 'morado');
+      const lap = marcaInicio(pk, n === ord[0] && (unif || color==='azul'));
       const raw = unif ? BLOCKS[n].temas : BLOCKS[n].temas.filter(t=>t.color===color);
       raw.forEach(t=>{
         let nombre = t.nombre;
@@ -8113,7 +8123,7 @@ function computeArrastreData(asOfDayKey, acumulado){
       const li = sel.leve, it = LEVES[li];
       let nombre = it.nombre;
       if(it.type==='l39_l40') nombre = (leveAppear[li]%2===0) ? it.l39 : it.l40;
-      pushItem('leves', Math.floor(lq.lIdx / LEVES.length) + 1, {key:'leve-'+li+'-'+nombre, clase:it.clase, nombre, grupo:'LEVE Nº'+(li+1), pool:'leves', numTema:temaNumFromClase(it.clase)});
+      pushItem('leves', marcaInicio('leves', li === 0), {key:'leve-'+li+'-'+nombre, clase:it.clase, nombre, grupo:'LEVE Nº'+(li+1), pool:'leves', numTema:temaNumFromClase(it.clase)});
       leveAppear[li]++;
       lConsumir(lq, li);
     }
@@ -8165,8 +8175,6 @@ function computeArrastreData(asOfDayKey, acumulado){
       // Una vuelta de bloques = pasar por cada bloque DOS veces (azul y morado), como en el resto de la app.
       // Antes la vuelta cambiaba cada pasada de un solo color y, al pasar de azul a morado, los temas azules
       // (4, 9, 15…) desaparecían del Arrastre.
-      const unitsNow = famA==='g' ? gUnits : mgUnits;
-      const lap = Math.floor(unitsNow / (2*order.length)) + 1;
       const unifyThisMonth = !!(state.settings.unifyFromDate && dayKey >= state.settings.unifyFromDate);
       let rawTemas, colorHoy;
       if(unifyThisMonth){
@@ -8184,6 +8192,7 @@ function computeArrastreData(asOfDayKey, acumulado){
         return {nombre:t.nombre, clase:t.clase};
       });
       if(!ticks.bloque){
+        const lap = marcaInicio(poolKey, bloqueNum === order[0] && (unifyThisMonth || colorHoy==='azul'));
         resolvedTemas.forEach(t=>{
           pushItem(poolKey, lap, {
             key: 'b'+bloqueNum+'-'+t.nombre,
@@ -8203,7 +8212,6 @@ function computeArrastreData(asOfDayKey, acumulado){
 
       // ---- Leve ----
       const leveIdx = lFrente(lq);
-      const leveLap = Math.floor(lq.lIdx / LEVES.length) + 1;
       const leveItemRaw = LEVES[leveIdx];
       let leveResolved;
       if(leveItemRaw.type==='l39_l40'){
@@ -8213,7 +8221,7 @@ function computeArrastreData(asOfDayKey, acumulado){
         leveResolved = {nombre:leveItemRaw.nombre, clase:leveItemRaw.clase};
       }
       if(!ticks.leve){
-        pushItem('leves', leveLap, {
+        pushItem('leves', marcaInicio('leves', leveIdx === 0), {
           key: 'leve-'+leveIdx+'-'+leveResolved.nombre,
           clase: leveResolved.clase,
           nombre: leveResolved.nombre,
@@ -8259,18 +8267,28 @@ function computeArrastreData(asOfDayKey, acumulado){
       }
     }
   }
-  // Conocimientos (graves, menos graves, leves): un tema entra en el Arrastre cada vez que pasa por el
-  // calendario y SE QUEDA hasta que vuelve a tocar, aunque haya empezado una vuelta nueva. Antes, al cambiar
-  // de vuelta la lista se vaciaba y los temas que tocaban al final de la vuelta casi no llegaban a verse.
-  if(acumulado){
-    ['graves','mgraves','leves'].forEach(pk=>{
-      const p = pools[pk];
-      const actual = (p.items[p.lap] || (p.items[p.lap] = []));
-      const claves = new Set(actual.map(x=>x.key));
-      for(let l = p.lap-1; l >= 1; l--){
-        (p.items[l] || []).forEach(it=>{ if(!claves.has(it.key)){ claves.add(it.key); actual.push(it); } });
-      }
-    });
+  // Conocimientos (graves, menos graves, leves): el Arrastre solo enseña lo añadido DESDE EL INICIO de la
+  // vuelta actual. Los temas entran a día vencido, pero EL DÍA en que toca bloque 1 azul (graves), bloque 6
+  // azul (menos graves) o leve 1 (o bloque 1 / 6 unificado), la lista se vacía ese mismo día; y desde el
+  // día siguiente ese tema (ya estudiado) y los que vengan empiezan a sumar en la vuelta nueva.
+  ['graves','mgraves','leves'].forEach(pk=>{ pools[pk].lap = lapInfo[pk].lap; });
+  {
+    const [ty,tm,td] = todayKey.split('-').map(Number);
+    const mesHoy = state.months[ty+'-'+pad2(tm)];
+    const statusHoy = mesHoy ? ((mesHoy.days && mesHoy.days[td]) || 'ESTUDIO') : null;
+    if(statusHoy === 'ESTUDIO'){
+      const famDiaH = (td % 2 === 1) ? 'g' : 'mg';
+      const bAutoH = bqFrente(bq, famDiaH);
+      const bElegH = bloqueElegidoDe(todayKey);
+      const bloqueH = (bElegH && bElegH !== bAutoH) ? bElegH : bAutoH;
+      const famH = bqFamilia(bloqueH) || famDiaH;
+      const pkH = famH==='g' ? 'graves' : 'mgraves';
+      const ordH = famH==='g' ? GRAVES_ORDER : MGRAVES_ORDER;
+      const unifH = !!(state.settings.unifyFromDate && todayKey >= state.settings.unifyFromDate);
+      const azulH = unifH || (blockTurn[bloqueH] % 2 === 0);
+      if(bloqueH === ordH[0] && azulH && lapInfo[pkH].n > 0) pools[pkH].lap = lapInfo[pkH].lap + 1;
+      if(lFrente(lq) === 0 && lapInfo.leves.n > 0) pools.leves.lap = lapInfo.leves.lap + 1;
+    }
   }
   return pools;
 }
