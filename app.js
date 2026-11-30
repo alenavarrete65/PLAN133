@@ -8062,9 +8062,9 @@ function computeArrastreData(asOfDayKey, acumulado){
   // (graves), el bloque 6 azul (menos graves) o el leve 1 — o el bloque 1 / 6 unificado si ya es unificado.
   // n = visitas ya contadas en esa categoría (la primera vez no cuenta como «vuelta nueva»).
   const lapInfo = {graves:{lap:1,n:0}, mgraves:{lap:1,n:0}, leves:{lap:1,n:0}};
-  function marcaInicio(pk, esInicio){
+  function marcaInicio(pk, esInicio, dayKey){
     const li = lapInfo[pk];
-    if(esInicio && li.n > 0) li.lap++;
+    if(esInicio && li.n > 0){ li.lap++; li.desde = dayKey; } // día en que se vació la lista por empezar vuelta nueva
     li.n++;
     return li.lap;
   }
@@ -8095,6 +8095,7 @@ function computeArrastreData(asOfDayKey, acumulado){
     // Nº de veces que este tema ha pasado por el calendario (1ª, 2ª, 3ª vuelta…).
     p.pasadas[item.key] = (p.pasadas[item.key] || 0) + 1;
     item.vuelta = p.pasadas[item.key];
+    item.lapN = lap; // vuelta de su categoría (la que se enseña en la etiqueta del Arrastre)
     p.items[lap].push(item);
   }
 
@@ -8107,7 +8108,7 @@ function computeArrastreData(asOfDayKey, acumulado){
       const pk = fam==='g' ? 'graves' : 'mgraves';
       const ord = fam==='g' ? GRAVES_ORDER : MGRAVES_ORDER;
       const color = unif ? 'unificado' : ((blockTurn[n] % 2 === 0) ? 'azul' : 'morado');
-      const lap = marcaInicio(pk, n === ord[0] && (unif || color==='azul'));
+      const lap = marcaInicio(pk, n === ord[0] && (unif || color==='azul'), dayKey);
       const raw = unif ? BLOCKS[n].temas : BLOCKS[n].temas.filter(t=>t.color===color);
       raw.forEach(t=>{
         let nombre = t.nombre;
@@ -8123,7 +8124,7 @@ function computeArrastreData(asOfDayKey, acumulado){
       const li = sel.leve, it = LEVES[li];
       let nombre = it.nombre;
       if(it.type==='l39_l40') nombre = (leveAppear[li]%2===0) ? it.l39 : it.l40;
-      pushItem('leves', marcaInicio('leves', li === 0), {key:'leve-'+li+'-'+nombre, clase:it.clase, nombre, grupo:'LEVE Nº'+(li+1), pool:'leves', numTema:temaNumFromClase(it.clase)});
+      pushItem('leves', marcaInicio('leves', li === 0, dayKey), {key:'leve-'+li+'-'+nombre, clase:it.clase, nombre, grupo:'LEVE Nº'+(li+1), pool:'leves', numTema:temaNumFromClase(it.clase)});
       leveAppear[li]++;
       lConsumir(lq, li);
     }
@@ -8192,7 +8193,7 @@ function computeArrastreData(asOfDayKey, acumulado){
         return {nombre:t.nombre, clase:t.clase};
       });
       if(!ticks.bloque){
-        const lap = marcaInicio(poolKey, bloqueNum === order[0] && (unifyThisMonth || colorHoy==='azul'));
+        const lap = marcaInicio(poolKey, bloqueNum === order[0] && (unifyThisMonth || colorHoy==='azul'), dayKey);
         resolvedTemas.forEach(t=>{
           pushItem(poolKey, lap, {
             key: 'b'+bloqueNum+'-'+t.nombre,
@@ -8221,7 +8222,7 @@ function computeArrastreData(asOfDayKey, acumulado){
         leveResolved = {nombre:leveItemRaw.nombre, clase:leveItemRaw.clase};
       }
       if(!ticks.leve){
-        pushItem('leves', marcaInicio('leves', leveIdx === 0), {
+        pushItem('leves', marcaInicio('leves', leveIdx === 0, dayKey), {
           key: 'leve-'+leveIdx+'-'+leveResolved.nombre,
           clase: leveResolved.clase,
           nombre: leveResolved.nombre,
@@ -8271,7 +8272,7 @@ function computeArrastreData(asOfDayKey, acumulado){
   // vuelta actual. Los temas entran a día vencido, pero EL DÍA en que toca bloque 1 azul (graves), bloque 6
   // azul (menos graves) o leve 1 (o bloque 1 / 6 unificado), la lista se vacía ese mismo día; y desde el
   // día siguiente ese tema (ya estudiado) y los que vengan empiezan a sumar en la vuelta nueva.
-  ['graves','mgraves','leves'].forEach(pk=>{ pools[pk].lap = lapInfo[pk].lap; });
+  ['graves','mgraves','leves'].forEach(pk=>{ pools[pk].lap = lapInfo[pk].lap; pools[pk].lapDesde = lapInfo[pk].desde || null; });
   {
     const [ty,tm,td] = todayKey.split('-').map(Number);
     const mesHoy = state.months[ty+'-'+pad2(tm)];
@@ -8286,8 +8287,8 @@ function computeArrastreData(asOfDayKey, acumulado){
       const ordH = famH==='g' ? GRAVES_ORDER : MGRAVES_ORDER;
       const unifH = !!(state.settings.unifyFromDate && todayKey >= state.settings.unifyFromDate);
       const azulH = unifH || (blockTurn[bloqueH] % 2 === 0);
-      if(bloqueH === ordH[0] && azulH && lapInfo[pkH].n > 0) pools[pkH].lap = lapInfo[pkH].lap + 1;
-      if(lFrente(lq) === 0 && lapInfo.leves.n > 0) pools.leves.lap = lapInfo.leves.lap + 1;
+      if(bloqueH === ordH[0] && azulH && lapInfo[pkH].n > 0){ pools[pkH].lap = lapInfo[pkH].lap + 1; pools[pkH].lapDesde = todayKey; }
+      if(lFrente(lq) === 0 && lapInfo.leves.n > 0){ pools.leves.lap = lapInfo.leves.lap + 1; pools.leves.lapDesde = todayKey; }
     }
   }
   return pools;
@@ -8371,7 +8372,8 @@ function renderArrastre(){
       bits.push('<span class="mini-tag '+ARRASTRE_POOL_TAG[it.pool]+'">'+ARRASTRE_POOL_LABEL[it.pool]+'</span>');
     }
     if(it.manual) bits.push('<span class="mini-tag tag-manual">AÑADIDO A MANO</span>');
-    if(it.vuelta > 1) bits.push('<span class="mini-tag" style="background:transparent;border:1px dashed var(--amber);color:var(--amber-ink);">'+it.vuelta+'ª VUELTA</span>');
+    const vNum = it.lapN || it.vuelta;
+    if(vNum >= 1) bits.push('<span class="mini-tag" style="background:transparent;border:1px dashed var(--amber);color:var(--amber-ink);">'+vNum+'ª VUELTA</span>');
     if(it.grupo) bits.push('<span class="grupo-txt">'+it.grupo.replace(/</g,'&lt;')+'</span>');
     if(it.color) bits.push('<span class="colorpill '+it.color+'">'+it.color+'</span>');
     return bits.length ? '<div class="arrastre-meta">'+bits.join('')+'</div>' : '';
@@ -8445,6 +8447,21 @@ function renderArrastre(){
     vueltaLine.textContent = vueltaTxt;
     section.appendChild(vueltaLine);
 
+    // Cuándo se vació la lista de cada categoría por empezar vuelta nueva (solo Conocimientos).
+    let borradoTxt = '';
+    if(group.pools.indexOf('graves') >= 0){
+      const nombres = {mgraves:'menos graves', graves:'graves', leves:'leves'};
+      const partes = ['mgraves','graves','leves'].map(pk=>{
+        const d = pools[pk].lapDesde;
+        return nombres[pk]+' '+(d ? 'el '+formatFechaEs(d) : 'aún no (sigue la vuelta 1)');
+      });
+      borradoTxt = '🧹 Temas borrados al empezar vuelta nueva: '+partes.join(' · ');
+      const borradoLine = document.createElement('div');
+      borradoLine.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--amber-ink);margin:0 0 8px;';
+      borradoLine.textContent = borradoTxt;
+      section.appendChild(borradoLine);
+    }
+
     const sub = document.createElement('div'); sub.className='sub'; sub.style.marginBottom='10px';
     sub.textContent = group.pools.map(pk=>ARRASTRE_POOL_META[pk].sub).join(' · ');
     section.appendChild(sub);
@@ -8488,6 +8505,15 @@ function renderArrastre(){
     fillTemaSelect();
     if(poolSelect) poolSelect.onchange = fillTemaSelect;
     addForm.appendChild(temaSelect);
+    // Vuelta del tema añadido a mano (sale en su etiqueta). Por defecto, la vuelta más alta que va ahora en este grupo.
+    const vueltaSelect = document.createElement('select');
+    vueltaSelect.setAttribute('aria-label','Vuelta del tema');
+    for(let v=1; v<=10; v++){
+      const opt = document.createElement('option'); opt.value = String(v); opt.textContent = v+'ª vuelta';
+      vueltaSelect.appendChild(opt);
+    }
+    vueltaSelect.value = String(Math.min(10, Math.max(1, ...group.pools.map(pk=>pools[pk].lap))));
+    addForm.appendChild(vueltaSelect);
     const addConfirmBtn = document.createElement('button');
     addConfirmBtn.type = 'button'; addConfirmBtn.className = 'arrastre-add-confirm'; addConfirmBtn.textContent = 'Añadir';
     addConfirmBtn.onclick = ()=>{
@@ -8498,7 +8524,8 @@ function renderArrastre(){
       if(!state.arrastreManual[pk]) state.arrastreManual[pk] = [];
       state.arrastreManual[pk].push({
         id: 'm'+Date.now()+Math.random().toString(36).slice(2,7),
-        value: chosen.value, nombre: chosen.nombre, clase: chosen.clase, grupo: chosen.grupo, color: chosen.color
+        value: chosen.value, nombre: chosen.nombre, clase: chosen.clase, grupo: chosen.grupo, color: chosen.color,
+        vuelta: Number(vueltaSelect.value) || 1
       });
       scheduleSave();
       renderArrastre();
@@ -8528,6 +8555,7 @@ function renderArrastre(){
           pool: pk,
           numTema: temaNumFromClase(m.clase),
           manual: true,
+          lapN: m.vuelta || undefined,
           manualId: m.id,
           manualPool: pk
         });
@@ -8615,15 +8643,16 @@ function renderArrastre(){
 
       copyBtn.onclick = ()=>{
         const lines = [group.title.replace(/<[^>]+>/g,'')+' — '+vueltaTxt];
+        if(borradoTxt) lines.push(borradoTxt);
         clusters.forEach(cluster=>{
           if(cluster.items.length === 1){
             const it = cluster.items[0];
             const parts = [it.grupo, it.color].filter(Boolean).join(', ');
-            lines.push((it.numTema?(it.numTema+' · '):'')+it.nombre+(parts?' ('+parts+')':'')+(it.vuelta>1?' — '+it.vuelta+'ª vuelta':''));
+            lines.push((it.numTema?(it.numTema+' · '):'')+it.nombre+(parts?' ('+parts+')':'')+((it.lapN||it.vuelta)>=1?' — '+(it.lapN||it.vuelta)+'ª vuelta':''));
           } else {
             const detalle = cluster.items.map(it=>{
               const parts = [it.grupo, it.color].filter(Boolean).join(', ');
-              return it.nombre+(parts?' ('+parts+')':'')+(it.vuelta>1?' — '+it.vuelta+'ª vuelta':'');
+              return it.nombre+(parts?' ('+parts+')':'')+((it.lapN||it.vuelta)>=1?' — '+(it.lapN||it.vuelta)+'ª vuelta':'');
             }).join(' / ');
             lines.push(cluster.numTema+' · '+detalle);
           }
