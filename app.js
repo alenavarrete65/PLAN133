@@ -982,6 +982,7 @@ function normalizeState(){
     if(p.useExtra === undefined) p.useExtra = false;
     if(p.temaValue === undefined) p.temaValue = null;
     if(p.nota === undefined) p.nota = '';
+    if(p.completaTema === undefined) p.completaTema = null; // true = cierra el tema · false = solo una parte · null = sin decidir (se pregunta al colocarla)
   });
   // Tablón de notas pendientes del calendario principal (apuntes/tareas sueltas, sin materia
   // ni tema asociado): mismo mecanismo que clasesPendientes, pero con solo texto libre.
@@ -9478,6 +9479,8 @@ function renderClasesPendientes(){
           const chip = document.createElement('span'); chip.className='clase-multi-chip'+(isFuture?' future':'');
           let txt = p.temaLabel;
           if(p.disponibleDesde) txt += ' · '+(isFuture ? 'disponible desde ' : 'desde ')+formatFechaEs(p.disponibleDesde);
+          if(p.completaTema === true) txt += ' · ✓ cierra el tema';
+          else if(p.completaTema === false) txt += ' · ➕ solo una parte';
           if(p.nota && p.nota.trim()) txt += ' · 📝 '+p.nota.trim();
           chip.appendChild(document.createTextNode(txt));
           const del = document.createElement('button'); del.type='button'; del.textContent='×';
@@ -9505,7 +9508,7 @@ function renderClasesPendientes(){
 // con un paso final para decir a partir de qué fecha estará disponible. Al terminar, vuelve a
 // empezar por si se quieren cargar varias clases seguidas.
 function renderClasePendienteForm(container, MATERIAS, onSaved){
-  const sel = {materia:null, temaValue:null, temaLabel:null, useExtra:false};
+  const sel = {materia:null, temaValue:null, temaLabel:null, useExtra:false, completaTema:null};
 
   function clearC(){ container.innerHTML = ''; }
   function addBackBtn(wrap, label, fn){
@@ -9525,7 +9528,7 @@ function renderClasePendienteForm(container, MATERIAS, onSaved){
     const opts = document.createElement('div'); opts.className='clase-quiz-options';
     MATERIAS.forEach(mat=>{
       const b = document.createElement('button'); b.type='button'; b.className='clase-quiz-opt'; b.textContent=mat.label;
-      b.onclick = ()=>{ sel.materia=mat; sel.temaValue=null; sel.temaLabel=null; sel.useExtra=false; stepTema(); };
+      b.onclick = ()=>{ sel.materia=mat; sel.temaValue=null; sel.temaLabel=null; sel.useExtra=false; sel.completaTema=null; stepTema(); };
       opts.appendChild(b);
     });
     wrap.appendChild(opts);
@@ -9548,7 +9551,7 @@ function renderClasePendienteForm(container, MATERIAS, onSaved){
       wrap.appendChild(inp);
       const nextBtn = document.createElement('button'); nextBtn.type='button'; nextBtn.className='btn'; nextBtn.style.marginTop='4px';
       nextBtn.textContent='Continuar';
-      nextBtn.onclick = ()=>{ sel.temaValue = inp.value.trim(); sel.temaLabel = inp.value.trim(); stepComentario(); };
+      nextBtn.onclick = ()=>{ sel.temaValue = inp.value.trim(); sel.temaLabel = inp.value.trim(); irAComentario(); };
       wrap.appendChild(nextBtn);
     } else {
       const selEl = document.createElement('select'); selEl.className='clase-quiz-select';
@@ -9563,7 +9566,7 @@ function renderClasePendienteForm(container, MATERIAS, onSaved){
         if(selEl.value==='') return;
         const opt = mat.options.find(o=>String(o.value)===String(selEl.value));
         sel.temaValue = opt.value; sel.temaLabel = opt.label; sel.useExtra=false;
-        stepComentario();
+        irAComentario();
       };
       wrap.appendChild(nextBtn);
       if(mat.kind==='select-or-text'){
@@ -9577,12 +9580,38 @@ function renderClasePendienteForm(container, MATERIAS, onSaved){
         writeBtn.onclick = ()=>{
           if(!inp.value.trim()) return;
           sel.temaValue = null; sel.temaLabel = inp.value.trim(); sel.useExtra = true;
-          stepComentario();
+          irAComentario();
         };
         wrap.appendChild(writeBtn);
       }
     }
     addBackBtn(wrap, '← Atrás', stepMateria);
+    container.appendChild(wrap);
+  }
+
+  // Solo se pregunta si la clase cierra el tema para materias con temas numerados de la lista
+  // (Conocimientos, Inglés, Psicotécnicos), igual que en el calendario de clases.
+  function preguntarCompleta(){ return !!(sel.materia && sel.materia.kind!=='text' && !sel.useExtra); }
+  function irAComentario(){ if(preguntarCompleta()) stepCompleta(); else { sel.completaTema = null; stepComentario(); } }
+  function stepCompleta(){
+    clearC();
+    const wrap = document.createElement('div'); wrap.className='clase-quiz-wrap';
+    const eyebrow = document.createElement('div'); eyebrow.className='clase-quiz-eyebrow';
+    eyebrow.textContent = sel.materia.label + (sel.temaLabel ? (' — '+sel.temaLabel) : '');
+    wrap.appendChild(eyebrow);
+    const q = document.createElement('div'); q.className='clase-quiz-question';
+    q.textContent = '¿Con esta clase completas «'+sel.temaLabel+'», o quedarán más partes pendientes de este mismo tema?';
+    wrap.appendChild(q);
+    const opts = document.createElement('div'); opts.className='clase-quiz-options';
+    const yesBtn = document.createElement('button'); yesBtn.type='button'; yesBtn.className='clase-quiz-opt'; yesBtn.textContent='Sí, deja el tema completo';
+    yesBtn.onclick = ()=>{ sel.completaTema = true; stepComentario(); };
+    const noBtn = document.createElement('button'); noBtn.type='button'; noBtn.className='clase-quiz-opt'; noBtn.textContent='No, quedarán más partes';
+    noBtn.onclick = ()=>{ sel.completaTema = false; stepComentario(); };
+    const skipBtn = document.createElement('button'); skipBtn.type='button'; skipBtn.className='clase-quiz-opt'; skipBtn.textContent='Aún no lo sé (me lo preguntará al colocarla)';
+    skipBtn.onclick = ()=>{ sel.completaTema = null; stepComentario(); };
+    opts.appendChild(yesBtn); opts.appendChild(noBtn); opts.appendChild(skipBtn);
+    wrap.appendChild(opts);
+    addBackBtn(wrap, '← Atrás', stepTema);
     container.appendChild(wrap);
   }
 
@@ -9601,7 +9630,7 @@ function renderClasePendienteForm(container, MATERIAS, onSaved){
     nextBtn.textContent = 'Continuar';
     nextBtn.onclick = ()=> stepDisponible(ta.value.trim());
     wrap.appendChild(nextBtn);
-    addBackBtn(wrap, '← Atrás', stepTema);
+    addBackBtn(wrap, '← Atrás', ()=> preguntarCompleta() ? stepCompleta() : stepTema());
     container.appendChild(wrap);
   }
 
@@ -9657,6 +9686,7 @@ function renderClasePendienteForm(container, MATERIAS, onSaved){
       temaValue: sel.temaValue,
       temaLabel: sel.temaLabel,
       useExtra: sel.useExtra,
+      completaTema: preguntarCompleta() ? sel.completaTema : null,
       nota: nota || '',
       disponibleDesde: disponibleDesde || null
     });
@@ -10446,7 +10476,9 @@ function renderClaseDayQuiz(entry, d, jsDow){
               sel.useExtra = p.useExtra;
               sel.pendienteId = p.id;
               sel.nota = p.nota || '';
-              stepCompletaTema();
+              // Si en el tablón ya dijiste si cierra el tema o es una parte, no se vuelve a preguntar.
+              if(typeof p.completaTema === 'boolean' && shouldPreguntarCompleta()){ sel.completaTema = p.completaTema; stepComentario(); }
+              else { sel.completaTema = null; stepCompletaTema(); }
             };
           }
           opts.appendChild(b);
