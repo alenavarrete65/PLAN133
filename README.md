@@ -834,3 +834,14 @@ Ambos salen resumidos en la celda del calendario (➕ B7 · Leve 5 · Ing 12 · 
 - **Nota del repaso = test:** en repasos de UN tema concreto (1 clave), la nota («7,5», «17/20», «80 %») cuenta como la última nota del tema en flojos si es más reciente que la de la última vuelta (`baremoNotaAFraccion()`, `baremoNotasRepasoPorKey()` en `computeFlojos()`). Los repasos de bloque entero o «Tema N» no puntúan.
 - **Ritmo:** lo adelantado en baremo suma como visita hecha (`computeRitmoExamen()`); se muestra «Vas por delante del calendario» (saltos pendientes: `_adelStats`, calculado en `computePlan()` al empezar hoy) y, por parte, «cierras la vuelta N ≈ fecha».
 - **Fallos de simulacro:** `state.simFallos = [{id, fecha, nombre, keys}]`, se registran desde el repaso extra o desde «Repaso de flojos». Salen como «❌ Fallados en simulacro» y en las sugerencias hasta que repasas ese tema (repaso hecho de fecha igual o posterior).
+
+## «Siguiente vuelta» y «¿Dónde estás?» (diciembre 2026)
+
+- **Calendario → botón «↺ Siguiente vuelta desde este día»** (antes «Empezar de nuevo»): la categoría que marques
+  pasa a la vuelta siguiente desde ese día (empieza por su primer tema y el nº de vuelta sigue contando). Los temas de la
+  vuelta en curso que no llegaste a estudiar quedan marcados como **Inacabada** (nuevo estado de vuelta, también elegible
+  a mano). **No se borra nada**: notas, tests y comentarios se quedan en su vuelta. Los reinicios antiguos (que volvían a
+  la vuelta 1) siguen calculándose igual; los nuevos se anotan en `settings.reiniciosVuelta`. «Deshacer» sigue funcionando.
+- **Calendario personal → al abrir un día, desplegables «¿Dónde estás?» (Mañana / Tarde)** con YUNQUERA, COIN, MÁLAGA u
+  «Otra…» (texto libre). Se guarda en `state.ubicacion = { 'YYYY-MM-DD': {m, t} }` y se ve en un cuadrito junto al número
+  del día en «Todo incluido» y en el Calendario personal (un solo cuadro si todo el día es el mismo sitio; «M» y «T» si cambia).

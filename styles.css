@@ -2182,3 +2182,31 @@ html[data-theme="light"] .ag-dia[aria-pressed="true"]{color:#fff;}
 .baremo-item-pend{border-style:dashed;opacity:.92;}
 .baremo-resumen .bm-chip-pend{border-style:dashed;}
 .bm-sug{margin:0 0 10px;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg-panel);}
+
+
+/* ===== ¿Dónde estás? (YUNQUERA / COIN / MÁLAGA / otra) ===== */
+.cal-daynum-left{flex-wrap:wrap;row-gap:2px;}
+.ubic-box{display:inline-flex;flex-wrap:wrap;align-items:center;gap:3px;}
+.ubic-chip{font-family:var(--font-mono);font-size:9px;font-weight:700;letter-spacing:.03em;line-height:1.3;
+  padding:1px 4px;border:1px solid currentColor;border-radius:2px;white-space:nowrap;background:rgba(0,0,0,.12);}
+.ubic-yun{color:var(--green-ink,#8fc08a);}
+.ubic-coin{color:var(--amber);}
+.ubic-mal{color:var(--blue);}
+.ubic-otra{color:var(--cream-dim);}
+.cal-list-head-right .ubic-chip{font-size:11px;padding:2px 6px;}
+.ubic-sel{margin:0 0 12px;padding:10px;background:var(--bg-panel-2);border:1px solid var(--line);border-radius:2px;}
+.ubic-sel-titulo{font-family:var(--font-mono);font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--cream);margin-bottom:8px;}
+.ubic-sel-fila{display:flex;gap:10px;flex-wrap:wrap;}
+.ubic-sel-campo{flex:1 1 140px;display:flex;flex-direction:column;gap:4px;min-width:130px;}
+.ubic-sel-campo label{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);}
+.ubic-sel-campo select,.ubic-sel-campo input{padding:7px 8px;font-family:var(--font-mono);font-size:13px;background:var(--bg-panel);
+  color:var(--cream);border:1px solid var(--line);border-radius:2px;width:100%;box-sizing:border-box;}
+.ubic-igual{margin-top:8px;}
+.vuelta-row.mode-inacabada{border-color:#a9531d;}
+
+.ubic-sel-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;}
+.ubic-sel-cab .ubic-sel-titulo{margin-bottom:0;}
+.ubic-modos{display:inline-flex;border:1px solid var(--line);border-radius:2px;overflow:hidden;}
+.ubic-modo{font-family:var(--font-mono);font-size:11px;padding:5px 9px;background:var(--bg-panel);color:var(--cream-dim);border:0;cursor:pointer;}
+.ubic-modo + .ubic-modo{border-left:1px solid var(--line);}
+.ubic-modo.activo{background:var(--amber);color:#16302a;font-weight:700;}

@@ -891,7 +891,7 @@ let accessCode = null;
 let _renderAllEnCurso = false;
 
 /* ===================== ESTADO ===================== */
-let state = { months:{}, notes:{}, ticks:{}, dayTicks:{}, ortoTests:{ortografia:[], gramatica:[]}, entrenosLog:[], marcas:{}, marcasHistory:{}, settings:{unifyFromDate:null}, clases:{conocimientos:{}, ingles:{}, psico:{}, ortoGram:[]}, claseCal:{}, clasesPendientes:[], notasPendientes:[], clasesSyncPendiente:[], simulacros:[], simulacrosPendientes:[], simulacroCal:{}, agenda:{}, agendaSeries:[], arrastreManual:{graves:[], mgraves:[], leves:[], ingles:[], psico:[], conocimientos:[]}, arrastreTestNotas:{} };
+let state = { months:{}, notes:{}, ticks:{}, dayTicks:{}, ortoTests:{ortografia:[], gramatica:[]}, entrenosLog:[], marcas:{}, marcasHistory:{}, settings:{unifyFromDate:null}, clases:{conocimientos:{}, ingles:{}, psico:{}, ortoGram:[]}, claseCal:{}, clasesPendientes:[], notasPendientes:[], clasesSyncPendiente:[], simulacros:[], simulacrosPendientes:[], simulacroCal:{}, agenda:{}, agendaSeries:[], ubicacion:{}, arrastreManual:{graves:[], mgraves:[], leves:[], ingles:[], psico:[], conocimientos:[]}, arrastreTestNotas:{} };
 let currentMonthKey = null;
 let saveTimer = null;
 // Última marca de tiempo (campo "updatedAt") que sabemos que hay guardada en Firebase, tal y
@@ -924,6 +924,12 @@ function normalizeState(){
   if(state.settings.pinHash === undefined) state.settings.pinHash = null;
   // Reinicios por categoría: {graves:['YYYY-MM-DD',…], leves:[…], …}. Ver REINICIO_CATS.
   if(!state.settings.reinicios || typeof state.settings.reinicios !== 'object' || Array.isArray(state.settings.reinicios)) state.settings.reinicios = {};
+  if(!state.settings.reiniciosVuelta || typeof state.settings.reiniciosVuelta !== 'object' || Array.isArray(state.settings.reiniciosVuelta)) state.settings.reiniciosVuelta = {};
+  Object.keys(state.settings.reiniciosVuelta).forEach(ck=>{
+    const o = state.settings.reiniciosVuelta[ck], limpio = {};
+    if(o && typeof o === 'object' && !Array.isArray(o)) Object.keys(o).forEach(f=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(f) && o[f]) limpio[f] = true; });
+    state.settings.reiniciosVuelta[ck] = limpio;
+  });
   Object.keys(state.settings.reinicios).forEach(ck=>{
     const l = state.settings.reinicios[ck];
     state.settings.reinicios[ck] = Array.isArray(l) ? l.filter(x=> /^\d{4}-\d{2}-\d{2}$/.test(String(x))).sort() : [];
@@ -969,6 +975,7 @@ function normalizeState(){
   if(!state.claseCal) state.claseCal = {};
   // Calendario personal (agenda de tareas con hora y duración): { 'YYYY-MM-DD': [ {id,t,h,d,ok} ] }.
   normalizarAgenda();
+  normalizarUbicacion(); // «¿Dónde estás?» de cada día
   // Días de baremo: { 'YYYY-MM-DD': [ {id, materia, tema, nota} ] }.
   normalizarBaremo();
   normalizarBaremoExtra(); // avance de temario y repaso extra de los días de baremo
@@ -1638,7 +1645,7 @@ const NOMBRES_SECCION = {
   months:'Calendario (meses y estados de día)', dayTicks:'Días marcados «NO completado»', notes:'Notas de cada tema',
   ticks:'Vueltas y notas de test', clases:'Clases (Conocimientos, Inglés…)', claseCal:'Calendario de clases',
   ortoSesiones:'Sesiones de ortografía y gramática', clasesPendientes:'Clases pendientes', notasPendientes:'Notas pendientes', simulacros:'Simulacros',
-  simulacroCal:'Calendario de simulacros', agenda:'Calendario personal', agendaSeries:'Calendario personal (repeticiones)', marcas:'Marcas de entreno', entrenosLog:'Registro de entrenos',
+  simulacroCal:'Calendario de simulacros', agenda:'Calendario personal', agendaSeries:'Calendario personal (repeticiones)', ubicacion:'¿Dónde estás? (YUNQUERA, COIN, MÁLAGA…)', marcas:'Marcas de entreno', entrenosLog:'Registro de entrenos',
   arrastreManual:'Arrastre manual', arrastreTestNotas:'Notas del test de arrastre', arrastreTestHecho:'Test de arrastre hecho', psicoEsp:'Psicotécnicos especiales',
   baremo:'Estudio de baremo', baremoAdelanto:'Baremo · temario adelantado', baremoAdelantoNotas:'Baremo · notas de lo adelantado', baremoAdelantoNo:'Baremo · avances no completados', baremoRepaso:'Baremo · repasos extra',
   settings:'Ajustes'
@@ -2370,7 +2377,31 @@ function reiniciosPorCat(){
   const r = state && state.settings && state.settings.reinicios;
   return (r && typeof r === 'object' && !Array.isArray(r)) ? r : {};
 }
-function resetCarryCat(carry, cat){
+// Reinicios hechos con el modo «siguiente vuelta» (los antiguos, sin marca, siguen volviendo a la vuelta 1):
+// state.settings.reiniciosVuelta = { categoría: { 'YYYY-MM-DD': true } }.
+function reiniciosVueltaPorCat(){
+  const r = state && state.settings && state.settings.reiniciosVuelta;
+  return (r && typeof r === 'object' && !Array.isArray(r)) ? r : {};
+}
+// Temas que en cada reinicio «a la siguiente vuelta» tenían la vuelta en curso SIN llegar a estudiarse
+// (se rellena al recalcular el plan; reiniciarCategorias() los marca como «inacabada»). Clave: «categoría|fecha».
+let _reinicioPend = {};
+function _adelantadosTotal(sk){ let n = 0; Object.keys(sk || {}).forEach(k=>{ if(sk[k] > 0) n += sk[k]; }); return n; }
+// Lleva un contador al principio de la SIGUIENTE vuelta. lap = vuelta que estaba en curso (0 = la categoría
+// aún no había empezado ninguna vuelta nueva, así que no hay nada que cerrar).
+function siguienteVueltaIdx(idx, len, sk){
+  idx = idx || 0;
+  if(!(len > 0)) return {idx:0, lap:0};
+  if(idx % len === 0 && _adelantadosTotal(sk) === 0) return {idx, lap:0};
+  return {idx:(Math.floor(idx/len)+1)*len, lap:Math.floor(idx/len)+1};
+}
+function _restantesVuelta(idx, order, sk){
+  const len = order.length, out = [];
+  for(let p=(idx || 0) % len; p<len; p++){ if(!((sk || {})[order[p]] > 0)) out.push(order[p]); }
+  return out;
+}
+function resetCarryCat(carry, cat, modo, fecha){
+  if(modo === 'vuelta') return resetCarryVuelta(carry, cat, fecha);
   if(cat === 'graves'){ carry.gIdx = 0; carry.gSkip = {}; GRAVES_ORDER.forEach(n=>{ carry.blockTurn[n] = 0; carry.azulCount[n] = 0; }); }
   else if(cat === 'mgraves'){ carry.mgIdx = 0; carry.mgSkip = {}; MGRAVES_ORDER.forEach(n=>{ carry.blockTurn[n] = 0; carry.azulCount[n] = 0; }); }
   else if(cat === 'leves'){ carry.lIdx = 0; carry.lSkip = {}; Object.keys(carry.leveAppear).forEach(k=>{ carry.leveAppear[k] = 0; }); }
@@ -2379,16 +2410,63 @@ function resetCarryCat(carry, cat){
   else if(cat === 'oexam'){ carry.oIdx = 0; carry.oSkip = {}; }
   else if(cat === 'psico'){ carry.pIdx = 0; carry.pSkip = {}; }
 }
+// «Empezar de nuevo» = pasar a la SIGUIENTE vuelta: el contador salta al primer tema de la vuelta siguiente (el nº de
+// vuelta sigue contando), y los temas de la vuelta en curso que no llegaron a estudiarse se anotan para marcarlos «inacabada».
+function resetCarryVuelta(carry, cat, fecha){
+  const unif = !!(state.settings.unifyFromDate && fecha >= state.settings.unifyFromDate);
+  const seq = n=> Array.from({length:n}, (_,i)=> i);
+  const cola = (ik, sk, order)=>{
+    const r = siguienteVueltaIdx(carry[ik], order.length, carry[sk]);
+    const rest = r.lap > 0 ? _restantesVuelta(carry[ik], order, carry[sk]) : [];
+    carry[ik] = r.idx; carry[sk] = {};
+    return {rest, avanzo: r.lap > 0};
+  };
+  let keys = [], avanzo = false;
+  if(cat === 'graves' || cat === 'mgraves'){
+    const ord = cat === 'graves' ? GRAVES_ORDER : MGRAVES_ORDER;
+    const r = cola(cat === 'graves' ? 'gIdx' : 'mgIdx', cat === 'graves' ? 'gSkip' : 'mgSkip', ord);
+    avanzo = r.avanzo;
+    r.rest.forEach(n=>{
+      const b = BLOCKS[n]; if(!b) return;
+      const color = (carry.blockTurn[n] % 2 === 0) ? 'azul' : 'morado';
+      b.temas.forEach((t, idx)=>{
+        if(!unif && t.color !== color) return;
+        if(t.type === 'armas_explosivos') keys.push('b'+n+'-'+idx+'-'+((carry.azulCount[n] % 2 === 0) ? 'armas' : 'explosivos'));
+        else keys.push('b'+n+'-'+idx);
+      });
+    });
+    ord.forEach(n=>{ carry.blockTurn[n] = 0; carry.azulCount[n] = 0; });
+  } else if(cat === 'leves'){
+    const r = cola('lIdx', 'lSkip', seq(LEVES.length));
+    avanzo = r.avanzo;
+    r.rest.forEach(i=>{
+      const it = LEVES[i]; if(!it) return;
+      if(it.type === 'l39_l40') keys.push('leve-'+i+'-'+((carry.leveAppear[i] % 2 === 0) ? 'l39' : 'l40'));
+      else keys.push('leve-'+i);
+    });
+    Object.keys(carry.leveAppear).forEach(k=>{ carry.leveAppear[k] = 0; });
+  } else if(cat === 'ingles'){
+    cola('iIdx', 'iSkip', seq(INGLES_TOTAL)); // el inglés cuenta «visto» por defecto: no hay vueltas que marcar
+  } else if(cat === 'iexam'){
+    const r = cola('xIdx', 'xSkip', seq(INGLES_EXAMS.length)); avanzo = r.avanzo; keys = r.rest.map(i=> 'iexam-'+i);
+  } else if(cat === 'oexam'){
+    const r = cola('oIdx', 'oSkip', seq(ORTO_EXAMS.length)); avanzo = r.avanzo; keys = r.rest.map(i=> 'oexam-'+i);
+  } else if(cat === 'psico'){
+    const r = cola('pIdx', 'pSkip', seq(PSICO_ITEMS.length)); avanzo = r.avanzo; keys = r.rest.map(i=> 'psico-'+i);
+  }
+  _reinicioPend[cat+'|'+fecha] = avanzo ? keys : [];
+}
 // Aplica a `carry` los reinicios cuya fecha ya ha llegado (dayKey = «YYYY-MM-DD»). Cada fecha se aplica una sola vez.
 function aplicarReiniciosCarry(dayKey, carry){
-  const r = reiniciosPorCat();
+  const r = reiniciosPorCat(), modos = reiniciosVueltaPorCat();
   if(!carry.rs) carry.rs = {};
   REINICIO_CATS.forEach(c=>{
     const lista = r[c.key];
     if(!Array.isArray(lista) || !lista.length) return;
     while((carry.rs[c.key] || 0) < lista.length && dayKey >= lista[carry.rs[c.key] || 0]){
+      const fechaR = lista[carry.rs[c.key] || 0];
       carry.rs[c.key] = (carry.rs[c.key] || 0) + 1;
-      resetCarryCat(carry, c.key);
+      resetCarryCat(carry, c.key, (modos[c.key] && modos[c.key][fechaR]) ? 'vuelta' : 'cero', fechaR);
     }
   });
 }
@@ -2541,7 +2619,7 @@ function computePlan(){
     return {nombre:item.nombre, clase:item.clase, key:'leve-'+idx};
   }
 
-  if(startIdx === 0) _adelStats = null;
+  if(startIdx === 0){ _adelStats = null; _reinicioPend = {}; }
   const _hoyAd = hoyLocalISO();
   for(let ki=startIdx; ki<keys.length; ki++){
     const k = keys[ki];
@@ -2869,8 +2947,8 @@ function renderMonthBar(){
     // elegido en este mismo selector y del mes que se está viendo. Las notas se archivan, no se pierden.
     const restartBtn = document.createElement('button');
     restartBtn.className = 'btn danger small';
-    restartBtn.textContent = '↺ Empezar de nuevo desde este día';
-    restartBtn.title = 'Elige qué categorías (conocimientos, inglés, psicotécnicos…) vuelven a empezar desde el día elegido. Tus notas se archivan.';
+    restartBtn.textContent = '↺ Siguiente vuelta desde este día';
+    restartBtn.title = 'Elige qué categorías (conocimientos, inglés, psicotécnicos…) pasan a la siguiente vuelta desde el día elegido. La vuelta en curso queda como inacabada y no se borra nada.';
     restartBtn.onclick = ()=> abrirReinicioCategorias(currentMonthKey, parseInt(daySel.value, 10));
     unifyBar.appendChild(restartBtn);
     const undoBtn = buildBotonDeshacerReinicio();
@@ -2952,6 +3030,7 @@ function empezarPlanningDeNuevo(mk, d){
   state.bloqueElegido = {}; // las elecciones de bloque de días concretos también parten de cero
   state.baremoAdelantoNotas = {}; state.baremoAdelantoNo = {};
   state.baremoAdelanto = {}; // lo adelantado en días de baremo también (los repasos extra, como los apuntes, se conservan)
+  state.settings.reiniciosVuelta = {};
   state.settings.reinicios = {}; // el reinicio completo ya parte de cero: los reinicios por categoría anteriores sobran
   state.settings.reiniciosClases = {}; // (y el calendario de clases queda vacío, así que sus reinicios también sobran)
 
@@ -3188,27 +3267,53 @@ function limpiarDayTicksCategoria(cat, fechaISO){
     });
   });
 }
+// Marca como «inacabada» la vuelta en curso de un tema (la primera que seguía pendiente), para que el calendario
+// pase a la siguiente. Devuelve true si ha marcado algo.
+function marcarVueltaInacabada(key){
+  const arr = ensureTicksArray(key);
+  const i = arr.findIndex(e=> e && e.mode === 'pendiente');
+  if(i < 0) return false;
+  arr[i].mode = 'inacabada';
+  arr[i].nota = null;
+  if(!arr.some((e,j)=> j > i && e && e.mode === 'pendiente')) arr.push({mode:'pendiente', nota:null, comentario:'', extras:[], notasExtra:[], fecha:null});
+  return true;
+}
 function reiniciarCategorias(cats, fechaISO){
   if(!cats.length) return;
-  puntoDeshacerInicio('Empezar de nuevo: '+cats.map(c=>{ const f = REINICIO_CATS.find(x=>x.key===c); return f ? f.label : 'Tests de ortografía y gramática'; }).join(', '));
+  // Una categoría que ya empieza de nuevo ese mismo día no se vuelve a reiniciar (cambiaría cómo se calculó el reinicio anterior).
+  const yaEse = cats.filter(c=> c !== 'ortotests' && ((state.settings.reinicios || {})[c] || []).indexOf(fechaISO) >= 0);
+  if(yaEse.length){
+    cats = cats.filter(c=> yaEse.indexOf(c) < 0);
+    showToast('Ya hay un reinicio ese día en: '+yaEse.map(c=>{ const f = REINICIO_CATS.find(x=>x.key===c); return f ? f.label : c; }).join(', ')+'. Elige otro día.');
+    if(!cats.length) return;
+  }
+  puntoDeshacerInicio('Siguiente vuelta: '+cats.map(c=>{ const f = REINICIO_CATS.find(x=>x.key===c); return f ? f.label : 'Tests de ortografía y gramática'; }).join(', '));
   try{ exportBackup(); }catch(err){ try{ console.error(err); }catch(e2){} } // copia de seguridad por si cambias de idea
   const planCats = cats.filter(c=> c !== 'ortotests');
   const setC = new Set(cats);
 
-  // 1) Las notas se archivan ANTES de borrar nada.
-  const nArchivados = archivarNotasCategorias(cats, fechaISO);
+  // 1) Los tests de ortografía/gramática no tienen vueltas: esos sí se archivan y se vacían.
+  const nArchivados = setC.has('ortotests') ? archivarNotasCategorias(['ortotests'], fechaISO) : 0;
 
-  // 2) El motor: ese día, el contador de cada categoría marcada vuelve a 0.
+  // 2) El motor: ese día el contador de cada categoría salta al principio de la SIGUIENTE vuelta.
   if(!state.settings.reinicios) state.settings.reinicios = {};
+  if(!state.settings.reiniciosVuelta) state.settings.reiniciosVuelta = {};
   planCats.forEach(c=>{
     const l = state.settings.reinicios[c] = Array.isArray(state.settings.reinicios[c]) ? state.settings.reinicios[c] : [];
     if(l.indexOf(fechaISO) < 0) l.push(fechaISO);
     l.sort();
+    if(!state.settings.reiniciosVuelta[c]) state.settings.reiniciosVuelta[c] = {};
+    state.settings.reiniciosVuelta[c][fechaISO] = true;
   });
 
-  // 3) Vueltas y notas de esos temas a cero, y fuera sus «NO completado» desde ese día.
-  Object.keys(state.ticks || {}).forEach(key=>{ const c = catDeClaveTemario(key); if(c && setC.has(c)) delete state.ticks[key]; });
-  Object.keys(state.notes || {}).forEach(key=>{ const c = catDeClaveTemario(key); if(c && setC.has(c)) delete state.notes[key]; });
+  // 3) Se recalcula el plan para saber qué temas tenían la vuelta en curso sin estudiar y se marcan «inacabada».
+  //    No se borra ninguna vuelta, nota ni comentario: todo sigue en su sitio.
+  invalidatePlan();
+  try{ computePlan(); }catch(err){ try{ console.error(err); }catch(e2){} }
+  let nInacabadas = 0;
+  planCats.forEach(c=>{ (_reinicioPend[c+'|'+fechaISO] || []).forEach(k=>{ if(marcarVueltaInacabada(k)) nInacabadas++; }); });
+
+  // 4) Fuera los «NO completado» de esas categorías desde ese día, y el arrastre manual de la vuelta que se cierra.
   planCats.forEach(c=> limpiarDayTicksCategoria(c, fechaISO));
   if(state.arrastreManual) ['graves','mgraves','leves','ingles','psico'].forEach(pk=>{ if(setC.has(pk)) state.arrastreManual[pk] = []; });
   if(setC.has('ortotests')) state.ortoTests = {ortografia:[], gramatica:[]};
@@ -3218,7 +3323,7 @@ function reiniciarCategorias(cats, fechaISO){
   renderAll();
   puntoDeshacerFin();
   const etiquetas = cats.map(c=>{ const f = REINICIO_CATS.find(x=>x.key===c); return f ? f.label : 'Tests de ortografía y gramática'; });
-  showToast('Empieza de nuevo el '+formatFechaEs(fechaISO)+': '+etiquetas.join(', ')+(nArchivados ? ' · '+nArchivados+' tema'+(nArchivados!==1?'s':'')+' con notas archivados' : ''));
+  showToast('Siguiente vuelta desde el '+formatFechaEs(fechaISO)+': '+etiquetas.join(', ')+(nInacabadas ? ' · '+nInacabadas+' vuelta'+(nInacabadas!==1?'s':'')+' en curso marcada'+(nInacabadas!==1?'s':'')+' como inacabada'+(nInacabadas!==1?'s':'') : '')+(nArchivados ? ' · tests de ortografía archivados' : ''));
 }
 function cerrarReinicioCatModal(){
   const el = document.getElementById('reinicioCatModal');
@@ -3238,7 +3343,7 @@ function abrirReinicioCategorias(mk, d){
   const close = document.createElement('button'); close.className = 'modal-close'; close.textContent = '✕';
   close.setAttribute('aria-label','Cerrar: Empezar de nuevo'); close.onclick = cerrarReinicioCatModal;
   modal.appendChild(close);
-  const h = document.createElement('h3'); h.textContent = '↺ Empezar de nuevo por categorías'; modal.appendChild(h);
+  const h = document.createElement('h3'); h.textContent = '↺ Siguiente vuelta por categorías'; modal.appendChild(h);
   const sub = document.createElement('div'); sub.className = 'sub';
   sub.textContent = 'Marca solo lo que quieres reiniciar. Lo que no marques sigue exactamente donde estaba.';
   modal.appendChild(sub);
@@ -3279,9 +3384,9 @@ function abrirReinicioCategorias(mk, d){
 
   const info = document.createElement('div'); info.className = 'sub'; info.style.cssText = 'font-size:12px;line-height:1.5;margin-bottom:12px;';
   info.innerHTML =
-    '<strong>Qué pasa con lo que marques:</strong> ese día esa categoría vuelve a empezar desde el principio (vuelta 1, primer tema), '+
-    'se borran las vueltas y los «no completado» de esos temas, y <strong>tus notas no se pierden</strong>: las notas de test, los comentarios '+
-    'de cada vuelta y la nota de cada tema se guardan en <em>Temario y notas → Notas archivadas</em>.<br>'+
+    '<strong>Qué pasa con lo que marques:</strong> ese día esa categoría <strong>pasa a la siguiente vuelta</strong> (empieza por el primer tema). '+
+    'Si la vuelta en curso no estaba acabada, los temas que faltaban se quedan marcados como <em>Inacabada</em> y la vuelta sigue contando (vuelta 3 → vuelta 4…). '+
+    '<strong>No se borra nada</strong>: notas, tests y comentarios de cada vuelta se quedan donde estaban.<br>'+
     '<strong>No se toca:</strong> los días anteriores del calendario, las categorías sin marcar, las clases, simulacros, entrenos, calendario personal y ajustes. '+
     'Antes se descarga una copia de seguridad.';
   modal.appendChild(info);
@@ -3290,7 +3395,7 @@ function abrirReinicioCategorias(mk, d){
   const txt = document.createElement('input'); txt.type = 'text'; txt.placeholder = 'Escribe EMPEZAR'; txt.autocomplete = 'off';
   txt.setAttribute('aria-label','Escribe EMPEZAR en mayúsculas para confirmar');
   txt.style.cssText = 'padding:8px;font-family:var(--font-mono);background:var(--bg-panel-2);border:1px solid var(--line);color:var(--cream);border-radius:2px;width:160px;';
-  const go = document.createElement('button'); go.type = 'button'; go.className = 'btn danger'; go.textContent = 'Empezar de nuevo';
+  const go = document.createElement('button'); go.type = 'button'; go.className = 'btn danger'; go.textContent = 'Pasar a la siguiente vuelta';
   go.onclick = ()=>{
     const cats = Object.keys(checks).filter(k=> checks[k].checked);
     const fecha = fIn.value;
@@ -6632,6 +6737,7 @@ const VUELTA_MODES = [
   ['no_tiempo','No tiempo'],
   ['recuperar','Recuperar'],
   ['solo_lectura','Solo lectura'],
+  ['inacabada','Inacabada'],
 ];
 // Nota máxima según el grupo de temario: bloques y leves se puntúan sobre 10,
 // inglés sobre 20 y psicotécnicos sobre 30.
@@ -7399,8 +7505,8 @@ function buildQuickVistoIngles(key, fechaISO, onChanged, selectedIdx){
   return wrap;
 }
 /* Exámenes de ortografía: no llevan nota, solo Apto / No apto por vuelta (mode 'apto' | 'no_apto' | 'pendiente'). */
-const APTO_OPCIONES = [['pendiente','Pendiente'],['apto','Apto'],['no_apto','No apto']];
-function _aptoTxt(e){ return e.mode === 'apto' ? 'apto' : (e.mode === 'no_apto' ? 'no apto' : 'pendiente'); }
+const APTO_OPCIONES = [['pendiente','Pendiente'],['apto','Apto'],['no_apto','No apto'],['inacabada','Inacabada']];
+function _aptoTxt(e){ return e.mode === 'apto' ? 'apto' : (e.mode === 'no_apto' ? 'no apto' : (e.mode === 'inacabada' ? 'inacabada' : 'pendiente')); }
 function buildTicksRowApto(key){
   const arr = ensureTicksArray(key);
   const wrap = document.createElement('div'); wrap.className='ticks-row';
@@ -8070,11 +8176,23 @@ function computeArrastreData(asOfDayKey, acumulado){
     return li.lap;
   }
   function aplicarReiniciosArrastre(dayKey){
+    const modosR = reiniciosVueltaPorCat();
+    // «Siguiente vuelta»: el contador salta al principio de la vuelta siguiente (true si había una vuelta en curso).
+    const sigVuelta = (obj, ik, sk, len)=>{ const r = siguienteVueltaIdx(obj[ik], len, obj[sk]); obj[ik] = r.idx; obj[sk] = {}; return r.lap > 0; };
     REINICIO_CATS.forEach(c=>{
       const lista = reiniciosArr[c.key];
       if(!Array.isArray(lista) || !lista.length) return;
       while((reiniciosHechos[c.key] || 0) < lista.length && dayKey >= lista[reiniciosHechos[c.key] || 0]){
+        const fechaR = lista[reiniciosHechos[c.key] || 0];
         reiniciosHechos[c.key] = (reiniciosHechos[c.key] || 0) + 1;
+        if(modosR[c.key] && modosR[c.key][fechaR]){
+          if(c.key === 'graves'){ const av = sigVuelta(bq, 'gIdx', 'gSkip', GRAVES_ORDER.length); gUnits = 0; GRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); if(av){ lapInfo.graves = {lap:lapInfo.graves.lap+1, n:0}; pools.graves.lap = lapInfo.graves.lap; } }
+          else if(c.key === 'mgraves'){ const av = sigVuelta(bq, 'mgIdx', 'mgSkip', MGRAVES_ORDER.length); mgUnits = 0; MGRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); if(av){ lapInfo.mgraves = {lap:lapInfo.mgraves.lap+1, n:0}; pools.mgraves.lap = lapInfo.mgraves.lap; } }
+          else if(c.key === 'leves'){ const av = sigVuelta(lq, 'lIdx', 'lSkip', LEVES.length); Object.keys(leveAppear).forEach(q=>{ leveAppear[q] = 0; }); if(av){ lapInfo.leves = {lap:lapInfo.leves.lap+1, n:0}; pools.leves.lap = lapInfo.leves.lap; } }
+          else if(c.key === 'ingles'){ sigVuelta(lq, 'iIdx', 'iSkip', INGLES_TOTAL); }
+          else if(c.key === 'psico'){ sigVuelta(lq, 'pIdx', 'pSkip', PSICO_ITEMS.length); }
+          continue;
+        }
         if(c.key === 'graves'){ bq.gIdx = 0; bq.gSkip = {}; gUnits = 0; GRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); pools.graves = poolVacio(); lapInfo.graves = {lap:1,n:0}; }
         else if(c.key === 'mgraves'){ bq.mgIdx = 0; bq.mgSkip = {}; mgUnits = 0; MGRAVES_ORDER.forEach(n=>{ azulCount[n] = 0; blockTurn[n] = 0; }); pools.mgraves = poolVacio(); lapInfo.mgraves = {lap:1,n:0}; }
         else if(c.key === 'leves'){ lq.lIdx = 0; lq.lSkip = {}; Object.keys(leveAppear).forEach(q=>{ leveAppear[q] = 0; }); pools.leves = poolVacio(); lapInfo.leves = {lap:1,n:0}; }
@@ -12746,6 +12864,7 @@ function renderTodoCalendarGrid(){
     leftWrap.appendChild(dnSpan);
     const badge = dayCompletionBadge(info);
     if(badge) leftWrap.appendChild(badge);
+    { const ub = buildUbicBox(currentMonthKey+'-'+pad2(d), false); if(ub) leftWrap.appendChild(ub); }
     numRow.appendChild(leftWrap);
     const wdSpan = document.createElement('span'); wdSpan.className='wd'; wdSpan.textContent = DOW_SHORT[(jsDow===0?6:jsDow-1)];
     numRow.appendChild(wdSpan);
@@ -12792,6 +12911,7 @@ function renderTodoCalendarList(){
     dateWrap.innerHTML = '<span class="cal-list-daynum">'+d+'</span><span class="cal-list-wd">'+DOW[(jsDow===0?6:jsDow-1)]+'</span>';
     head.appendChild(dateWrap);
     const headRight = document.createElement('div'); headRight.className='cal-list-head-right';
+    { const ub = buildUbicBox(currentMonthKey+'-'+pad2(d), true); if(ub) headRight.appendChild(ub); }
     const badge = dayCompletionBadge(info);
     if(badge) headRight.appendChild(badge);
     if(info.status !== 'ESTUDIO'){
@@ -13381,7 +13501,7 @@ function collectNotaData(opts){
             notas.push(n);
             seq.push(Object.assign({mode:'nota', nota:n, extra:k>0, vuelta, rec:!!sl.recuperado, fecha:sl.fecha || null}, tag));
           });
-        } else if(sl.mode==='no_test' || sl.mode==='no_tiempo' || sl.mode==='solo_lectura' || sl.mode==='recuperar'){
+        } else if(sl.mode==='no_test' || sl.mode==='no_tiempo' || sl.mode==='solo_lectura' || sl.mode==='recuperar' || sl.mode==='inacabada'){
           seq.push(Object.assign({mode:sl.mode, vuelta, rec:!!sl.recuperado}, tag));
         }
       });
@@ -14080,6 +14200,7 @@ function renderProgreso(){
           no_tiempo:    {label:'No tiempo',     color:'#a9531d'},
           recuperar:    {label:'Recuperar',     color:'#b8901f'},
           solo_lectura: {label:'Solo lectura',  color:'#5c8a99'},
+          inacabada:    {label:'Inacabada',     color:'#a9531d'},
           visto:        {label:'Visto',         color:'var(--green-ink)'},
           apto:         {label:'Apto',          color:'var(--green-ink)'},
           no_apto:      {label:'No apto',       color:'var(--red-text)'}
@@ -15722,7 +15843,7 @@ document.getElementById('resetBtn').onclick = ()=>{
   // El PIN de acceso (si lo tienes activado) se conserva a propósito: borrar los datos
   // no debería dejar el planning sin protección.
   const keepPin = state.settings ? state.settings.pinHash : null;
-  state = { months:{}, notes:{}, ticks:{}, dayTicks:{}, ortoTests:{ortografia:[], gramatica:[]}, entrenosLog:[], marcas:{}, marcasHistory:{}, settings:{unifyFromDate:null, pinHash:keepPin}, clases:{conocimientos:{}, ingles:{}, psico:{}, ortoGram:[]}, claseCal:{}, clasesPendientes:[], notasPendientes:[], clasesSyncPendiente:[], simulacros:[], simulacrosPendientes:[], simulacroCal:{}, agenda:{}, agendaSeries:[], arrastreManual:{graves:[], mgraves:[], leves:[], ingles:[], psico:[], conocimientos:[]}, arrastreTestNotas:{} };
+  state = { months:{}, notes:{}, ticks:{}, dayTicks:{}, ortoTests:{ortografia:[], gramatica:[]}, entrenosLog:[], marcas:{}, marcasHistory:{}, settings:{unifyFromDate:null, pinHash:keepPin}, clases:{conocimientos:{}, ingles:{}, psico:{}, ortoGram:[]}, claseCal:{}, clasesPendientes:[], notasPendientes:[], clasesSyncPendiente:[], simulacros:[], simulacrosPendientes:[], simulacroCal:{}, agenda:{}, agendaSeries:[], ubicacion:{}, arrastreManual:{graves:[], mgraves:[], leves:[], ingles:[], psico:[], conocimientos:[]}, arrastreTestNotas:{} };
   currentMonthKey = null;
   try{ aplicarTemario(null); _ed.W = null; _ed.sucio = false; }catch(e){}
   invalidatePlan();
@@ -15901,6 +16022,130 @@ function goToSearchResult(entry){
     if(e.key==='Escape'){ resultsEl.classList.remove('open'); input.blur(); }
   });
 })();
+
+/* ===================== ¿DÓNDE ESTÁS? =====================
+   Para cada día se puede apuntar dónde estudias por la mañana y por la tarde (YUNQUERA, COIN, MÁLAGA o el sitio
+   que escribas). Se elige en el Calendario personal (al abrir un día) y se ve de un vistazo, en un cuadrito junto
+   al número del día, en «Todo incluido» y en el propio Calendario personal.
+   Datos: state.ubicacion = { 'YYYY-MM-DD': { m:'YUNQUERA', t:'COIN' } }   (m = mañana · t = tarde; cada una es opcional) */
+const UBIC_BASE = ['YUNQUERA','COIN','MÁLAGA'];
+const UBIC_ABREV = {'YUNQUERA':'YUN', 'COIN':'COIN', 'MÁLAGA':'MÁL'};
+const UBIC_CLASE = {'YUNQUERA':'ubic-yun', 'COIN':'ubic-coin', 'MÁLAGA':'ubic-mal'};
+function ubicData(){
+  if(!state.ubicacion || typeof state.ubicacion !== 'object' || Array.isArray(state.ubicacion)) state.ubicacion = {};
+  return state.ubicacion;
+}
+const _sinTildes = s=> String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Texto limpio: los tres sitios base se reconocen aunque se escriban sin tilde o en minúsculas; el resto va en mayúsculas.
+function ubicCanon(v){
+  const s = String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 24).toUpperCase();
+  if(!s) return '';
+  const b = UBIC_BASE.find(x=> _sinTildes(x) === _sinTildes(s));
+  return b || s;
+}
+function normalizarUbicacion(){
+  const u = ubicData();
+  Object.keys(u).forEach(f=>{
+    const e = u[f], lim = {};
+    if(/^\d{4}-\d{2}-\d{2}$/.test(f) && e && typeof e === 'object' && !Array.isArray(e)){
+      const m = ubicCanon(e.m), t = ubicCanon(e.t);
+      if(m) lim.m = m;
+      if(t) lim.t = t;
+    }
+    if(lim.m || lim.t) u[f] = lim; else delete u[f];
+  });
+}
+function ubicAbrev(v, largo){
+  if(largo) return v;
+  if(UBIC_ABREV[v]) return UBIC_ABREV[v];
+  return v.length > 5 ? v.slice(0, 4)+'…' : v;
+}
+// El cuadrito del día: un solo cuadro si todo el día es el mismo sitio; si no, «M» (mañana) y «T» (tarde).
+function buildUbicBox(fecha, largo){
+  const e = ubicData()[fecha];
+  if(!e || (!e.m && !e.t)) return null;
+  const box = document.createElement('span'); box.className = 'ubic-box';
+  const chip = (v, pref)=>{
+    const s = document.createElement('span');
+    s.className = 'ubic-chip '+(UBIC_CLASE[v] || 'ubic-otra');
+    s.textContent = (pref ? pref+' ' : '')+ubicAbrev(v, largo);
+    return s;
+  };
+  if(e.m && e.t && e.m === e.t){
+    box.appendChild(chip(e.m, ''));
+    box.title = 'Todo el día: '+e.m;
+  } else {
+    if(e.m) box.appendChild(chip(e.m, 'M'));
+    if(e.t) box.appendChild(chip(e.t, 'T'));
+    box.title = (e.m ? 'Mañana: '+e.m : '')+(e.m && e.t ? ' · ' : '')+(e.t ? 'Tarde: '+e.t : '');
+  }
+  box.setAttribute('aria-label', '¿Dónde estás? '+box.title);
+  return box;
+}
+// Selector del día (ficha del día del Calendario personal): por defecto UN solo sitio para todo el día;
+// con «Mañana y tarde» se puede poner uno distinto para cada parte.
+function buildUbicSelector(fecha, modoForzado){
+  const e0 = ubicData()[fecha] || {};
+  const dividido = modoForzado ? (modoForzado === 'dividido') : !!((e0.m || e0.t) && e0.m !== e0.t);
+  const wrap = document.createElement('div'); wrap.className = 'ubic-sel'; wrap.setAttribute('role','group'); wrap.setAttribute('aria-label','¿Dónde estás?');
+  const cab = document.createElement('div'); cab.className = 'ubic-sel-cab';
+  const titulo = document.createElement('div'); titulo.className = 'ubic-sel-titulo'; titulo.textContent = '📍 ¿Dónde estás?';
+  cab.appendChild(titulo);
+  const modos = document.createElement('div'); modos.className = 'ubic-modos'; modos.setAttribute('role','group'); modos.setAttribute('aria-label','Todo el día o mañana y tarde');
+  [['dia','Todo el día'],['dividido','Mañana y tarde']].forEach(([id, txt])=>{
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ubic-modo'+((id === 'dividido') === dividido ? ' activo' : '');
+    b.textContent = txt; b.setAttribute('aria-pressed', ((id === 'dividido') === dividido) ? 'true' : 'false');
+    b.onclick = ()=>{
+      if((id === 'dividido') === dividido) return;
+      const u = ubicData(), e = u[fecha] || {};
+      if(id === 'dia'){ // al juntar, se queda el sitio de la mañana (o el de la tarde si no había)
+        const v = e.m || e.t;
+        if(v){ u[fecha] = {m:v, t:v}; agendaCambiado(); }
+      }
+      wrap.replaceWith(buildUbicSelector(fecha, id));
+    };
+    modos.appendChild(b);
+  });
+  cab.appendChild(modos);
+  wrap.appendChild(cab);
+  const fila = document.createElement('div'); fila.className = 'ubic-sel-fila';
+  wrap.appendChild(fila);
+  // ks = claves que se guardan con este desplegable: todo el día = mañana y tarde a la vez
+  const guardar = (ks, val)=>{
+    const u = ubicData();
+    const e = u[fecha] || {};
+    const v = ubicCanon(val);
+    ks.forEach(k=>{ if(v) e[k] = v; else delete e[k]; });
+    if(e.m || e.t) u[fecha] = e; else delete u[fecha];
+    agendaCambiado();
+  };
+  const campo = (ks, etiqueta, id)=>{
+    const actual = (ubicData()[fecha] || {})[ks[0]] || '';
+    const w = document.createElement('div'); w.className = 'ubic-sel-campo';
+    const lab = document.createElement('label'); lab.textContent = etiqueta; lab.setAttribute('for', id);
+    const sel = document.createElement('select'); sel.id = id;
+    sel.appendChild(new Option('— sin indicar —', ''));
+    UBIC_BASE.forEach(b=> sel.appendChild(new Option(b, b)));
+    sel.appendChild(new Option('Otra…', '__otra'));
+    const inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 24; inp.autocomplete = 'off';
+    inp.placeholder = 'Escribe el sitio'; inp.setAttribute('aria-label', 'Otro sitio: '+etiqueta.toLowerCase());
+    if(actual && UBIC_BASE.indexOf(actual) >= 0){ sel.value = actual; inp.style.display = 'none'; }
+    else if(actual){ sel.value = '__otra'; inp.value = actual; }
+    else { sel.value = ''; inp.style.display = 'none'; }
+    let tmr = null;
+    sel.onchange = ()=>{
+      if(sel.value === '__otra'){ inp.style.display = ''; inp.focus(); if(inp.value.trim()) guardar(ks, inp.value); }
+      else { inp.style.display = 'none'; guardar(ks, sel.value); }
+    };
+    inp.oninput = ()=>{ clearTimeout(tmr); tmr = setTimeout(()=> guardar(ks, inp.value), 350); };
+    inp.onchange = ()=>{ clearTimeout(tmr); guardar(ks, inp.value); };
+    w.appendChild(lab); w.appendChild(sel); w.appendChild(inp);
+    fila.appendChild(w);
+  };
+  if(dividido){ campo(['m'], 'Mañana', 'ubicSel-m'); campo(['t'], 'Tarde', 'ubicSel-t'); }
+  else campo(['m','t'], 'Todo el día', 'ubicSel-dia');
+  return wrap;
+}
 
 /* ===================== CALENDARIO PERSONAL =====================
    Quinto calendario de la pestaña Calendario: una agenda aparte, solo de notas/tareas, sin
@@ -16212,6 +16457,7 @@ function renderPersonalCalGrid(){
     const left = document.createElement('span'); left.className='cal-daynum-left';
     const dn = document.createElement('span'); dn.textContent = d; left.appendChild(dn);
     const badge = agendaCountBadge(lista); if(badge) left.appendChild(badge);
+    { const ub = buildUbicBox(fecha, false); if(ub) left.appendChild(ub); }
     numRow.appendChild(left);
     const wd = document.createElement('span'); wd.className='wd'; wd.textContent = DOW_SHORT[(jsDow===0?6:jsDow-1)];
     numRow.appendChild(wd);
@@ -16250,6 +16496,7 @@ function renderPersonalCalList(){
     dateWrap.appendChild(num); dateWrap.appendChild(wd);
     head.appendChild(dateWrap);
     const right = document.createElement('div'); right.className='cal-list-head-right';
+    { const ub = buildUbicBox(fecha, true); if(ub) right.appendChild(ub); }
     const badge = agendaCountBadge(lista); if(badge) right.appendChild(badge);
     head.appendChild(right);
     item.appendChild(head);
@@ -16354,6 +16601,7 @@ function openAgendaDayModal(fecha, editId, foco){
   const lista = agendaDia(fecha);
   const editando = editId ? lista.find(e=> e.id === editId) : null;
   const reabrir = (eId, f)=> openAgendaDayModal(fecha, eId, f);
+  body.appendChild(buildUbicSelector(fecha));
 
   // --- formulario ---
   const form = document.createElement('div'); form.className = 'ag-form'; form.setAttribute('role','group');
