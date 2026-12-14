@@ -2210,3 +2210,21 @@ html[data-theme="light"] .ag-dia[aria-pressed="true"]{color:#fff;}
 .ubic-modo{font-family:var(--font-mono);font-size:11px;padding:5px 9px;background:var(--bg-panel);color:var(--cream-dim);border:0;cursor:pointer;}
 .ubic-modo + .ubic-modo{border-left:1px solid var(--line);}
 .ubic-modo.activo{background:var(--amber);color:#16302a;font-weight:700;}
+
+/* ===== Ubicación: repetir y resumen del mes ===== */
+.month-bar{flex-wrap:wrap;}
+.ubic-resumen{flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-family:var(--font-mono);font-size:12px;color:var(--muted);}
+.ubic-resumen .ubic-chip{font-size:11px;padding:2px 6px;}
+.ubic-copiar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding-top:8px;border-top:1px dashed var(--line);}
+.ubic-copiar-t{font-family:var(--font-mono);font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);}
+.ubic-copiar input[type=date]{padding:5px 6px;font-family:var(--font-mono);font-size:12px;background:var(--bg-panel);color:var(--cream);border:1px solid var(--line);border-radius:2px;}
+/* ===== Clases: vuelta inacabada ===== */
+.clase-info-tick.inacabada{color:#a9531d;border-color:#a9531d;}
+/* ===== Pestaña «Cambios a mano» ===== */
+.cambios-h{font-family:var(--font-mono);font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--cream);margin:18px 0 8px;}
+.cambios-fila{display:flex;align-items:flex-start;gap:10px;padding:8px 10px;margin-bottom:6px;background:var(--bg-panel-2);border:1px solid var(--line);border-radius:2px;}
+.cambios-ico{flex:0 0 auto;font-size:16px;line-height:1.4;}
+.cambios-txt{flex:1 1 auto;min-width:0;font-size:14px;color:var(--cream);overflow-wrap:anywhere;}
+.cambios-nota{margin-top:3px;font-family:var(--font-mono);font-size:11px;color:var(--muted);}
+.cambios-botones{flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
+@media (max-width:560px){ .cambios-fila{flex-wrap:wrap;} .cambios-botones{flex-basis:100%;justify-content:flex-start;} }

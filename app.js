@@ -924,6 +924,12 @@ function normalizeState(){
   if(state.settings.pinHash === undefined) state.settings.pinHash = null;
   // Reinicios por categoría: {graves:['YYYY-MM-DD',…], leves:[…], …}. Ver REINICIO_CATS.
   if(!state.settings.reinicios || typeof state.settings.reinicios !== 'object' || Array.isArray(state.settings.reinicios)) state.settings.reinicios = {};
+  if(!state.settings.reiniciosClasesVuelta || typeof state.settings.reiniciosClasesVuelta !== 'object' || Array.isArray(state.settings.reiniciosClasesVuelta)) state.settings.reiniciosClasesVuelta = {};
+  Object.keys(state.settings.reiniciosClasesVuelta).forEach(ck=>{
+    const o = state.settings.reiniciosClasesVuelta[ck], limpio = {};
+    if(o && typeof o === 'object' && !Array.isArray(o)) Object.keys(o).forEach(f=>{ if(/^\d{4}-\d{2}-\d{2}$/.test(f) && o[f]) limpio[f] = true; });
+    state.settings.reiniciosClasesVuelta[ck] = limpio;
+  });
   if(!state.settings.saltosCola || typeof state.settings.saltosCola !== 'object' || Array.isArray(state.settings.saltosCola)) state.settings.saltosCola = {};
   ['leves','psico','iexam','oexam'].forEach(cat=>{
     state.settings.saltosCola[cat] = (Array.isArray(state.settings.saltosCola[cat]) ? state.settings.saltosCola[cat] : [])
@@ -5728,9 +5734,10 @@ function buildSaltoDia(tipo, d, fechaISO, actual){
   const nota = document.createElement('div'); nota.style.cssText = 'flex-basis:100%;font-family:var(--font-mono);font-size:11px;color:var(--muted);';
   nota.textContent = 'Este día te toca lo que elijas y se sigue en orden desde ahí. Si ya hiciste uno, elige el siguiente. Los días anteriores no cambian.';
   ok.onclick = ()=>{
+    puntoDeshacerInicio('Ir a '+(opciones ? 'otro' : 'otra')+' '+etiq+' desde el '+formatFechaEs(fechaISO));
     const err = aplicarSaltoDia(tipo, fechaISO, parseInt(campo.value, 10));
-    if(err){ alert(err); return; }
-    invalidatePlan(); scheduleSave(); renderAll();
+    if(err){ _undoPend = null; alert(err); return; }
+    invalidatePlan(); scheduleSave(); renderAll(); puntoDeshacerFin();
     openDayModal(d, (computePlan()[currentMonthKey] || {})[d] || {});
   };
   abrir.onclick = ()=>{ caja.style.display = (caja.style.display === 'none') ? 'flex' : 'none'; if(caja.style.display !== 'none') campo.focus(); };
@@ -5743,7 +5750,7 @@ function buildSaltoDia(tipo, d, fechaISO, actual){
     t.textContent = 'Desde el '+formatFechaEs(z.fecha)+': '+(opciones ? opciones[z.n-1] : etiq+' '+z.n);
     const x = document.createElement('button'); x.type = 'button'; x.className = 'vuelta-del'; x.textContent = '✕ Quitar';
     x.title = 'Quita este ajuste y el plan vuelve a seguir su orden normal';
-    x.onclick = ()=>{ lista.splice(zi, 1); invalidatePlan(); scheduleSave(); renderAll(); openDayModal(d, (computePlan()[currentMonthKey] || {})[d] || {}); };
+    x.onclick = ()=>{ puntoDeshacerInicio('Quitar el ajuste de '+etiq+' del '+formatFechaEs(z.fecha)); lista.splice(zi, 1); invalidatePlan(); scheduleSave(); renderAll(); puntoDeshacerFin(); openDayModal(d, (computePlan()[currentMonthKey] || {})[d] || {}); };
     r.appendChild(t); r.appendChild(x); caja.appendChild(r);
   });
   wrap.appendChild(abrir); wrap.appendChild(caja);
@@ -9028,16 +9035,38 @@ const REINICIO_CLASES_CATS = [
   {key:'ortoGram',      label:'Ortografía y gramática'},
   {key:'seminarios',    label:'Seminarios'}
 ];
+// Materias de Clases cuyos temas tienen «vueltas» numeradas: ahí «empezar de nuevo» pasa a la SIGUIENTE vuelta
+// (las clases anteriores siguen contando). En el resto (ortografía y gramática, seminarios) se empieza de cero.
+const CLASES_CON_VUELTAS = ['conocimientos','ingles','psico'];
+function clasesEsVuelta(cat, fecha){
+  const o = state && state.settings && state.settings.reiniciosClasesVuelta && state.settings.reiniciosClasesVuelta[cat];
+  return !!(o && o[fecha]);
+}
+// Último reinicio «de cero» (esas clases anteriores se ocultan). Los de «siguiente vuelta» no ocultan nada.
 function inicioClasesCat(cat){
   const l = state && state.settings && state.settings.reiniciosClases && state.settings.reiniciosClases[cat];
   if(!Array.isArray(l) || !l.length) return '';
   const hoy = hoyLocalISO();
   let r = '';
-  l.forEach(f=>{ if(f <= hoy && f > r) r = f; });
+  l.forEach(f=>{ if(f <= hoy && f > r && !clasesEsVuelta(cat, f)) r = f; });
   return r;
 }
+// Fechas (ya llegadas) en las que esa materia pasó a la siguiente vuelta.
+function cortesClasesCat(cat){
+  const l = state && state.settings && state.settings.reiniciosClases && state.settings.reiniciosClases[cat];
+  if(!Array.isArray(l)) return [];
+  const hoy = hoyLocalISO(), ini = inicioClasesCat(cat);
+  return l.filter(f=> f <= hoy && clasesEsVuelta(cat, f) && f > ini).sort();
+}
 function bannerReinicioClases(cat, ocultasSeminarios){
-  const f = inicioClasesCat(cat);
+  const cortes = cortesClasesCat(cat);
+  const f0 = inicioClasesCat(cat);
+  if(cortes.length && (!f0 || cortes[cortes.length-1] > f0)){
+    const d = document.createElement('div'); d.className = 'clase-info-total'; d.style.margin = '10px 0';
+    d.textContent = '↺ Pasaste a la siguiente vuelta el '+formatFechaEs(cortes[cortes.length-1])+': las clases anteriores siguen contando y los temas que no se llegaron a dar quedan como inacabados ✗.';
+    return d;
+  }
+  const f = f0;
   if(!f) return null;
   const n = cat === 'seminarios' ? (ocultasSeminarios || 0) : ((computeClasesDesdeCalendario().ocultas || {})[cat] || 0);
   const div = document.createElement('div'); div.className = 'clase-info-total'; div.style.margin = '10px 0';
@@ -9052,23 +9081,30 @@ function cerrarReinicioClasesModal(){
 function reiniciarClases(cats, fechaISO){
   puntoDeshacerInicio('Empezar de nuevo las clases: '+cats.map(c=> (REINICIO_CLASES_CATS.find(x=>x.key===c) || {label:c}).label).join(', '));
   if(!state.settings.reiniciosClases) state.settings.reiniciosClases = {};
+  if(!state.settings.reiniciosClasesVuelta) state.settings.reiniciosClasesVuelta = {};
   cats.forEach(c=>{
     const l = state.settings.reiniciosClases[c] = Array.isArray(state.settings.reiniciosClases[c]) ? state.settings.reiniciosClases[c] : [];
-    if(l.indexOf(fechaISO) < 0) l.push(fechaISO);
+    if(l.indexOf(fechaISO) >= 0) return; // ya había un reinicio ese día: no se cambia cómo se calculó
+    l.push(fechaISO);
     l.sort();
+    if(CLASES_CON_VUELTAS.indexOf(c) >= 0){
+      if(!state.settings.reiniciosClasesVuelta[c]) state.settings.reiniciosClasesVuelta[c] = {};
+      state.settings.reiniciosClasesVuelta[c][fechaISO] = true;
+    }
   });
   invalidarClasesDerivadas();
   scheduleSave();
   renderAll();
   puntoDeshacerFin();
   const etq = cats.map(c=> (REINICIO_CLASES_CATS.find(x=>x.key===c) || {label:c}).label);
-  showToast('Las clases empiezan de nuevo el '+formatFechaEs(fechaISO)+': '+etq.join(', '));
+  showToast('Clases desde el '+formatFechaEs(fechaISO)+': '+etq.join(', ')+(cats.some(c=> CLASES_CON_VUELTAS.indexOf(c) >= 0) ? ' · pasan a la siguiente vuelta' : ''));
 }
 function quitarReinicioClases(cat, fechaISO){
   const l = state.settings.reiniciosClases && state.settings.reiniciosClases[cat];
   if(!Array.isArray(l)) return;
   const i = l.indexOf(fechaISO);
   if(i > -1) l.splice(i, 1);
+  if(state.settings.reiniciosClasesVuelta && state.settings.reiniciosClasesVuelta[cat]) delete state.settings.reiniciosClasesVuelta[cat][fechaISO];
   if(!l.length) delete state.settings.reiniciosClases[cat];
   invalidarClasesDerivadas();
   scheduleSave();
@@ -9119,11 +9155,12 @@ function abrirReinicioClases(catPre){
   modal.appendChild(lista);
 
   const info = document.createElement('div'); info.className = 'sub'; info.style.cssText = 'font-size:12px;line-height:1.5;margin-bottom:12px;';
-  info.innerHTML = '<strong>Qué pasa:</strong> en la pestaña Clases, esas materias vuelven a la vuelta 1 y solo cuentan las clases desde ese día. '+
-    '<strong>No se borra nada</strong>: las clases anteriores y sus notas siguen en el calendario de clases, y puedes quitar el reinicio aquí abajo cuando quieras.';
+  info.innerHTML = '<strong>Qué pasa:</strong> <em>Conocimientos, Inglés y Psicotécnicos</em> pasan a la <strong>siguiente vuelta</strong>: las clases anteriores siguen contando y los temas que no se llegaron a dar quedan como inacabados ✗. '+
+    '<em>Ortografía y gramática</em> y <em>Seminarios</em> empiezan de cero (solo cuentan las clases desde ese día). '+
+    '<strong>No se borra nada</strong>: las clases y sus notas siguen en el calendario de clases, y puedes quitar el reinicio aquí abajo cuando quieras.';
   modal.appendChild(info);
 
-  const go = document.createElement('button'); go.type = 'button'; go.className = 'btn danger'; go.textContent = 'Empezar de nuevo';
+  const go = document.createElement('button'); go.type = 'button'; go.className = 'btn danger'; go.textContent = 'Reiniciar / siguiente vuelta';
   go.onclick = ()=>{
     const cats = Object.keys(checks).filter(k=> checks[k].checked);
     const fecha = fIn.value;
@@ -9166,6 +9203,7 @@ function computeClasesDesdeCalendario(){
   // «Empezar de nuevo» una materia (ver REINICIO_CLASES_CATS): las clases ANTERIORES a su fecha de inicio no
   // cuentan aquí (siguen en el calendario de clases, con sus notas, sin borrarse).
   const ini = {conocimientos:inicioClasesCat('conocimientos'), ingles:inicioClasesCat('ingles'), psico:inicioClasesCat('psico'), ortoGram:inicioClasesCat('ortoGram')};
+  res.cortes = {};
   Object.keys(state.claseCal||{}).forEach(mk=>{
     const mes = state.claseCal[mk] || {};
     Object.keys(mes).forEach(dayStr=>{
@@ -9208,6 +9246,20 @@ function computeClasesDesdeCalendario(){
   });
   Object.keys(res.ortoGram).forEach(k=> res.ortoGram[k].fechas.sort(ordena));
   Object.keys(res.psicoExtra).forEach(k=> res.psicoExtra[k].fechas.sort(ordena));
+  // Pasos a la siguiente vuelta: L = nº de vueltas que lleva la materia en ese momento (la del tema que va más adelantado).
+  // Los temas que van por detrás tendrán esas vueltas como «inacabadas» (ver resumenClaseTema).
+  CLASES_CON_VUELTAS.forEach(cat=>{
+    const C = cortesClasesCat(cat); if(!C.length) return;
+    let prevL = 0, prev = '';
+    res.cortes[cat] = C.map(f=>{
+      let L = prevL;
+      Object.keys(res[cat]).forEach(id=>{
+        const r = res[cat][id].filter(o=> !o.parcial && o.fecha >= prev && o.fecha < f).length;
+        if(prevL + r > L) L = prevL + r;
+      });
+      const c = {fecha:f, L}; prevL = L; prev = f; return c;
+    });
+  });
   _claseOccCache = res;
   return res;
 }
@@ -9220,28 +9272,41 @@ function resumenClaseTema(cat, id){
   const vistas = occ.filter(o=> !o.parcial && o.fecha < hoy);
   const programadas = occ.filter(o=> !o.parcial && o.fecha >= hoy);
   const partes = occ.filter(o=> o.parcial);
-  return {occ, vistas, programadas, partes};
+  // seq = las vueltas del tema en orden, con las «inacabadas» intercaladas donde se pasó de vuelta sin darlo.
+  const cortes = (computeClasesDesdeCalendario().cortes || {})[cat] || [];
+  const reales = occ.filter(o=> !o.parcial);
+  const seq = []; let ri = 0;
+  cortes.forEach(c=>{
+    while(ri < reales.length && reales[ri].fecha < c.fecha) seq.push(reales[ri++]);
+    while(seq.length < c.L) seq.push({inacabada:true, fecha:c.fecha});
+  });
+  while(ri < reales.length) seq.push(reales[ri++]);
+  return {occ, vistas, programadas, partes, seq};
 }
 /* Pinta la fila informativa de un tema: una pastilla por vuelta (vista / programada /
    libre) y, debajo, las fechas concretas. No se puede marcar ni desmarcar a mano: se
    cambia metiendo o quitando la clase en el calendario. */
 function buildClaseInfoRow(cat, id){
-  const {vistas, programadas, partes} = resumenClaseTema(cat, id);
+  const {vistas, programadas, partes, seq} = resumenClaseTema(cat, id);
   const wrap = document.createElement('div'); wrap.className = 'clase-info';
 
   const row = document.createElement('div'); row.className='simple-ticks-row';
-  const total = Math.max(3, vistas.length + programadas.length);
+  const hoyP = hoyLocalISO();
+  const total = Math.max(3, seq.length);
   for(let i=0;i<total;i++){
     const pill = document.createElement('span');
+    const it = seq[i];
     let cls = 'simple-tick clase-info-tick', txt = '○';
     let title = 'Vuelta '+(i+1)+': todavía no hay ninguna clase de este tema en el calendario.';
-    if(i < vistas.length){
+    if(it && it.inacabada){
+      cls += ' inacabada'; txt = '✗';
+      title = 'Vuelta '+(i+1)+': inacabada (no se llegó a dar antes de pasar a la siguiente vuelta, el '+formatFechaEs(it.fecha)+').';
+    } else if(it && it.fecha < hoyP){
       cls += ' done'; txt = '✓';
-      title = 'Vuelta '+(i+1)+': clase del '+formatFechaEs(vistas[i].fecha)+' (día ya terminado).';
-    } else if(i < vistas.length + programadas.length){
-      const p = programadas[i - vistas.length];
+      title = 'Vuelta '+(i+1)+': clase del '+formatFechaEs(it.fecha)+' (día ya terminado).';
+    } else if(it){
       cls += ' programada'; txt = '◔';
-      title = 'Vuelta '+(i+1)+': clase programada para el '+formatFechaEs(p.fecha)+'. Se marcará sola cuando ese día termine.';
+      title = 'Vuelta '+(i+1)+': clase programada para el '+formatFechaEs(it.fecha)+'. Se marcará sola cuando ese día termine.';
     }
     pill.className = cls;
     pill.title = title;
@@ -12729,7 +12794,7 @@ function renderBackupReminder(){
 // (las secciones principales + «Más»). Los selectores de calendario también van fijos abajo
 // (los gestiona el CSS). Todo reutiliza activateTab, así que no cambia ningún comportamiento.
 const BARRA_PRINCIPAL = [['calendario','📅','Calendario'], ['clases','🏫','Clases'], ['temario','📖','Temario'], ['simulacros','📝','Simulacros']];
-const BARRA_MAS = [['editar','✏️','Editar temario'], ['entrenos','💪','Entrenos'], ['arrastre','📋','Arrastre'], ['recuperar','🔁','Recuperar'], ['progreso','📊','Progreso'], ['ajustes','⚙️','Ajustes']];
+const BARRA_MAS = [['editar','✏️','Editar temario'], ['entrenos','💪','Entrenos'], ['arrastre','📋','Arrastre'], ['recuperar','🔁','Recuperar'], ['progreso','📊','Progreso'], ['cambios','✍️','Cambios a mano'], ['ajustes','⚙️','Ajustes']];
 function crearBarraInferior(){
   if(document.getElementById('bottomNav')) return;
   const bar = document.createElement('nav'); bar.id='bottomNav'; bar.className='bottom-nav'; bar.setAttribute('aria-label','Navegación principal');
@@ -12814,7 +12879,7 @@ function celebrarObjetivoSiToca(){
 // Pestañas en el ordenador: solo se ve la sección actual, grande y centrada, y un botón ☰ al lado
 // abre un desplegable con todas para elegir. Reutiliza los botones de siempre (activateTab).
 const ETIQUETAS_PESTANA = {calendario:['📅','Calendario'], clases:['🏫','Clases'], temario:['📖','Temario y notas'], simulacros:['📝','Simulacros'], editar:['✏️','Editar temario'],
-  entrenos:['💪','Entrenos'], arrastre:['📋','Arrastre'], recuperar:['🔁','Recuperar'], progreso:['📊','Progreso'], ajustes:['⚙️','Ajustes']};
+  entrenos:['💪','Entrenos'], arrastre:['📋','Arrastre'], recuperar:['🔁','Recuperar'], progreso:['📊','Progreso'], cambios:['✍️','Cambios a mano'], ajustes:['⚙️','Ajustes']};
 function actualizarTituloPestana(tabName){
   const t = document.getElementById('tabsCurrent'); if(!t) return;
   const e = ETIQUETAS_PESTANA[tabName] || ['', tabName];
@@ -12929,6 +12994,7 @@ function renderTodoCalMonthBar(){
   info.style.cssText = 'font-family:var(--font-mono);font-size:12px;color:var(--muted);margin-left:auto;';
   info.textContent = 'Estudio + clases + simulacros + aviso personal';
   bar.appendChild(info);
+  { const ur = buildUbicResumen(currentMonthKey); if(ur) bar.appendChild(ur); }
 
 }
 /* Bloque de contenido de un día en la vista "todo incluido": las tres capas, cada una con
@@ -16198,6 +16264,156 @@ function goToSearchResult(entry){
   });
 })();
 
+/* ===================== CAMBIOS A MANO =====================
+   Una sola pantalla con todo lo que has ajustado tú a mano (saltos de ortografía, inglés, leves y exámenes,
+   «siguiente vuelta», reinicios de Clases y dónde estás), para repasarlo y quitarlo. Abajo, las vueltas que
+   quedaron inacabadas, para retomarlas. Los ajustes nuevos se siguen creando en el calendario. */
+function conDeshacer(titulo, fn){
+  puntoDeshacerInicio(titulo);
+  try{ fn(); }catch(err){ _undoPend = null; try{ console.error(err); }catch(e){} showToast('No se ha podido quitar'); return; }
+  invalidatePlan(); invalidarClasesDerivadas(); scheduleSave(); renderAll(); puntoDeshacerFin();
+}
+function cambiosVerDia(fecha){
+  const mk = fecha.slice(0,7), d = parseInt(fecha.slice(8), 10);
+  if(!state.months || !state.months[mk]){ showToast('Ese mes no está en el calendario de estudio'); return; }
+  currentMonthKey = mk;
+  activateTab('calendario');
+  if(typeof setCalSelectorMode === 'function') setCalSelectorMode('todo');
+  renderAll();
+  const info = (computePlan()[mk] || {})[d];
+  if(info) openDayModal(d, info);
+}
+function ubicRangos(){
+  const u = ubicData(), fechas = Object.keys(u).sort(), out = [];
+  fechas.forEach(f=>{
+    const e = u[f], ult = out[out.length-1];
+    if(ult && ortoSesSumaDias(ult.fin, 1) === f && ult.m === (e.m || '') && ult.t === (e.t || '')){ ult.fin = f; ult.dias.push(f); }
+    else out.push({ini:f, fin:f, m:e.m || '', t:e.t || '', dias:[f]});
+  });
+  return out;
+}
+function cambiosFilas(){
+  const filas = [];
+  const titSalto = {leves:'Leves', psico:'Examen psicotécnico', iexam:'Examen de inglés', oexam:'Examen de ortografía'};
+  // Saltos «desde este día me toca…»
+  ortoSesInit();
+  state.ortoSesiones.vueltas.forEach(v=>{
+    (v.saltos || []).forEach(z=> filas.push({fecha:z.fecha, ico:'🔤', txt:'Ortografía: te toca la sesión '+z.n,
+      titulo:'Quitar el ajuste de ortografía del '+formatFechaEs(z.fecha), quitar:()=>{ v.saltos = v.saltos.filter(x=> x !== z); }}));
+  });
+  (state.settings.saltosIngles || []).forEach(z=> filas.push({fecha:z.fecha, ico:'🇬🇧', txt:'Inglés: te toca el tema '+z.n,
+    titulo:'Quitar el ajuste de inglés del '+formatFechaEs(z.fecha), quitar:()=>{ state.settings.saltosIngles = state.settings.saltosIngles.filter(x=> x !== z); }}));
+  Object.keys(SALTO_COLAS).forEach(cat=>{
+    const ops = saltoOpciones(cat);
+    saltosColaLista(cat).forEach(z=> filas.push({fecha:z.fecha, ico:cat === 'leves' ? '⚖️' : '📝', txt:titSalto[cat]+': te toca '+(ops[z.n-1] || ('el nº '+z.n)),
+      titulo:'Quitar el ajuste de '+titSalto[cat].toLowerCase()+' del '+formatFechaEs(z.fecha), quitar:()=>{ state.settings.saltosCola[cat] = state.settings.saltosCola[cat].filter(x=> x !== z); }}));
+  });
+  // Reinicios del plan (calendario)
+  const rv = reiniciosVueltaPorCat(), rp = reiniciosPorCat();
+  REINICIO_CATS.forEach(c=>{
+    (Array.isArray(rp[c.key]) ? rp[c.key] : []).forEach(f=>{
+      const nueva = !!(rv[c.key] && rv[c.key][f]);
+      filas.push({fecha:f, ico:'↺', txt:c.label+': '+(nueva ? 'pasó a la siguiente vuelta' : 'volvió a empezar desde la vuelta 1 (reinicio antiguo)'),
+        nota:'Las vueltas ya marcadas como inacabadas se quedan (puedes retomarlas más abajo).',
+        titulo:'Quitar el reinicio de '+c.label+' del '+formatFechaEs(f),
+        quitar:()=>{
+          const l = state.settings.reinicios[c.key]; const k = l.indexOf(f); if(k > -1) l.splice(k, 1);
+          if(state.settings.reiniciosVuelta && state.settings.reiniciosVuelta[c.key]) delete state.settings.reiniciosVuelta[c.key][f];
+        }});
+    });
+  });
+  // Reinicios de Clases
+  REINICIO_CLASES_CATS.forEach(c=>{
+    const l = state.settings.reiniciosClases && state.settings.reiniciosClases[c.key];
+    (Array.isArray(l) ? l : []).forEach(f=>{
+      const nueva = clasesEsVuelta(c.key, f);
+      filas.push({fecha:f, ico:'🏫', txt:'Clases · '+c.label+': '+(nueva ? 'pasó a la siguiente vuelta' : 'empezó de nuevo desde cero'),
+        titulo:'Quitar el reinicio de clases de '+c.label+' del '+formatFechaEs(f),
+        quitar:()=>{
+          const ll = state.settings.reiniciosClases[c.key]; const k = ll.indexOf(f); if(k > -1) ll.splice(k, 1);
+          if(state.settings.reiniciosClasesVuelta && state.settings.reiniciosClasesVuelta[c.key]) delete state.settings.reiniciosClasesVuelta[c.key][f];
+          if(!ll.length) delete state.settings.reiniciosClases[c.key];
+        }});
+    });
+  });
+  // Dónde estás (días seguidos con lo mismo se juntan en una fila)
+  ubicRangos().forEach(r=>{
+    const lugar = (r.m && r.t && r.m === r.t) ? r.m : ((r.m ? 'mañana '+r.m : '')+(r.m && r.t ? ' · ' : '')+(r.t ? 'tarde '+r.t : ''));
+    filas.push({fecha:r.ini, ico:'📍', txt:'Dónde estás: '+(r.ini === r.fin ? formatFechaEs(r.ini) : 'del '+formatFechaEs(r.ini)+' al '+formatFechaEs(r.fin))+' · '+lugar,
+      titulo:'Quitar la ubicación del '+formatFechaEs(r.ini)+(r.ini === r.fin ? '' : ' al '+formatFechaEs(r.fin)),
+      quitar:()=>{ r.dias.forEach(f=>{ delete ubicData()[f]; }); }});
+  });
+  filas.sort((a,b)=> b.fecha.localeCompare(a.fecha));
+  return filas;
+}
+// Vueltas que quedaron «inacabadas» (por temas) para poder retomarlas.
+function cambiosInacabadas(){
+  const out = [];
+  Object.keys(state.ticks || {}).forEach(key=>{
+    const arr = state.ticks[key];
+    if(!Array.isArray(arr)) return;
+    arr.forEach((e, i)=>{ if(e && e.mode === 'inacabada') out.push({key, i, nombre:nombreClaveTemario(key)}); });
+  });
+  out.sort((a,b)=> a.nombre.localeCompare(b.nombre, 'es', {numeric:true}) || a.i - b.i);
+  return out;
+}
+function renderCambios(){
+  const host = document.getElementById('cambiosHost');
+  if(!host) return;
+  host.innerHTML = '';
+  const intro = document.createElement('div'); intro.className = 'sub'; intro.style.cssText = 'max-width:680px;margin-bottom:12px;';
+  intro.textContent = 'Todo lo que has ajustado tú a mano, con lo más reciente arriba. Aquí solo se repasa y se quita: los ajustes nuevos se hacen en el calendario.';
+  host.appendChild(intro);
+  const und = buildBotonDeshacerReinicio();
+  if(und){ const w = document.createElement('div'); w.style.marginBottom = '12px'; w.appendChild(und); host.appendChild(w); }
+
+  const fila = (ico, txt, botones, nota)=>{
+    const r = document.createElement('div'); r.className = 'cambios-fila';
+    const i = document.createElement('span'); i.className = 'cambios-ico'; i.setAttribute('aria-hidden', 'true'); i.textContent = ico;
+    const c = document.createElement('div'); c.className = 'cambios-txt';
+    const t = document.createElement('div'); t.textContent = txt; c.appendChild(t);
+    if(nota){ const n = document.createElement('div'); n.className = 'cambios-nota'; n.textContent = nota; c.appendChild(n); }
+    const b = document.createElement('div'); b.className = 'cambios-botones';
+    botones.forEach(x=> b.appendChild(x));
+    r.appendChild(i); r.appendChild(c); r.appendChild(b);
+    return r;
+  };
+  const boton = (txt, titulo, fn)=>{ const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost small'; b.textContent = txt; b.title = titulo; b.onclick = fn; return b; };
+
+  const h1 = document.createElement('h3'); h1.className = 'cambios-h'; h1.textContent = '✍️ Ajustes hechos a mano'; host.appendChild(h1);
+  const filas = cambiosFilas();
+  if(!filas.length){
+    const v = document.createElement('div'); v.className = 'empty-state'; v.style.textAlign = 'left';
+    v.textContent = 'Todavía no has hecho ningún ajuste a mano. Cuando uses «Ir a otra sesión desde este día», «Siguiente vuelta» o «¿Dónde estás?», aparecerá aquí.';
+    host.appendChild(v);
+  }
+  filas.forEach(f=>{
+    const bs = [];
+    if(f.fecha) bs.push(boton('Ver día', 'Abrir ese día en el calendario', ()=> cambiosVerDia(f.fecha)));
+    bs.push(boton('✕ Quitar', f.titulo, ()=>{
+      if(f.nota && !confirm(f.titulo+'?\n\n'+f.nota)) return;
+      conDeshacer(f.titulo, f.quitar);
+    }));
+    host.appendChild(fila(f.ico, f.txt, bs, f.nota));
+  });
+
+  const h2 = document.createElement('h3'); h2.className = 'cambios-h'; h2.textContent = '✗ Vueltas inacabadas'; host.appendChild(h2);
+  const ina = cambiosInacabadas();
+  const sub2 = document.createElement('div'); sub2.className = 'sub'; sub2.style.cssText = 'max-width:680px;margin-bottom:8px;';
+  sub2.textContent = ina.length
+    ? 'Temas cuya vuelta dejaste a medias al pasar a la siguiente. «Retomar» la vuelve a poner como pendiente.'
+    : 'No tienes ninguna vuelta inacabada.';
+  host.appendChild(sub2);
+  ina.slice(0, 80).forEach(x=>{
+    host.appendChild(fila('✗', x.nombre+' · vuelta '+(x.i+1), [
+      boton('Retomar', 'Vuelve a ponerla como pendiente', ()=>{
+        conDeshacer('Retomar '+x.nombre+' (vuelta '+(x.i+1)+')', ()=>{ const arr = state.ticks[x.key]; if(arr && arr[x.i]) arr[x.i].mode = 'pendiente'; });
+      })
+    ]));
+  });
+  if(ina.length > 80){ const m = document.createElement('div'); m.className = 'sub'; m.textContent = '…y '+(ina.length-80)+' más. Retoma las de arriba y aparecerán el resto.'; host.appendChild(m); }
+}
+
 /* ===================== ¿DÓNDE ESTÁS? =====================
    Para cada día se puede apuntar dónde estudias por la mañana y por la tarde (YUNQUERA, COIN, MÁLAGA o el sitio
    que escribas). Se elige en el Calendario personal (al abrir un día) y se ve de un vistazo, en un cuadrito junto
@@ -16257,6 +16473,43 @@ function buildUbicBox(fecha, largo){
   box.setAttribute('aria-label', '¿Dónde estás? '+box.title);
   return box;
 }
+// Sitios que ya has escrito a mano alguna vez (los más usados primero), para ofrecerlos en el desplegable.
+function ubicExtras(){
+  const c = {};
+  Object.keys(ubicData()).forEach(f=>{ const e = ubicData()[f]; ['m','t'].forEach(k=>{ const v = e && e[k]; if(v && UBIC_BASE.indexOf(v) < 0) c[v] = (c[v] || 0) + 1; }); });
+  return Object.keys(c).sort((a,b)=> (c[b] - c[a]) || a.localeCompare(b)).slice(0, 8);
+}
+// Cambió la ubicación de algún día: se repintan los calendarios y la línea resumen del mes.
+function ubicCambiado(){
+  agendaCambiado();
+  try{ renderTodoCalMonthBar(); }catch(e){}
+}
+// Línea resumen del mes: cuántos días has estado en cada sitio (media jornada = ½).
+function buildUbicResumen(mk){
+  const cont = {}; let hay = false;
+  const u = ubicData();
+  Object.keys(u).forEach(f=>{
+    if(f.slice(0,7) !== mk) return;
+    const e = u[f]; if(!e) return;
+    const add = (v, p)=>{ cont[v] = (cont[v] || 0) + p; hay = true; };
+    if(e.m && e.t && e.m === e.t) add(e.m, 1);
+    else { if(e.m) add(e.m, 0.5); if(e.t) add(e.t, 0.5); }
+  });
+  if(!hay) return null;
+  const box = document.createElement('div'); box.className = 'ubic-resumen';
+  const t = document.createElement('span'); t.textContent = '📍 Este mes:'; box.appendChild(t);
+  const orden = Object.keys(cont).sort((a,b)=>{
+    const ia = UBIC_BASE.indexOf(a), ib = UBIC_BASE.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+  orden.forEach(v=>{
+    const n = cont[v];
+    const chip = document.createElement('span'); chip.className = 'ubic-chip '+(UBIC_CLASE[v] || 'ubic-otra');
+    chip.textContent = v+' '+String(n).replace('.', ',')+(n === 1 ? ' día' : ' días');
+    box.appendChild(chip);
+  });
+  return box;
+}
 // Selector del día (ficha del día del Calendario personal): por defecto UN solo sitio para todo el día;
 // con «Mañana y tarde» se puede poner uno distinto para cada parte.
 function buildUbicSelector(fecha, modoForzado){
@@ -16275,7 +16528,7 @@ function buildUbicSelector(fecha, modoForzado){
       const u = ubicData(), e = u[fecha] || {};
       if(id === 'dia'){ // al juntar, se queda el sitio de la mañana (o el de la tarde si no había)
         const v = e.m || e.t;
-        if(v){ u[fecha] = {m:v, t:v}; agendaCambiado(); }
+        if(v){ u[fecha] = {m:v, t:v}; ubicCambiado(); }
       }
       wrap.replaceWith(buildUbicSelector(fecha, id));
     };
@@ -16292,7 +16545,7 @@ function buildUbicSelector(fecha, modoForzado){
     const v = ubicCanon(val);
     ks.forEach(k=>{ if(v) e[k] = v; else delete e[k]; });
     if(e.m || e.t) u[fecha] = e; else delete u[fecha];
-    agendaCambiado();
+    ubicCambiado();
   };
   const campo = (ks, etiqueta, id)=>{
     const actual = (ubicData()[fecha] || {})[ks[0]] || '';
@@ -16301,10 +16554,12 @@ function buildUbicSelector(fecha, modoForzado){
     const sel = document.createElement('select'); sel.id = id;
     sel.appendChild(new Option('— sin indicar —', ''));
     UBIC_BASE.forEach(b=> sel.appendChild(new Option(b, b)));
+    const extras = ubicExtras();
+    extras.forEach(x=> sel.appendChild(new Option(x, x)));
     sel.appendChild(new Option('Otra…', '__otra'));
     const inp = document.createElement('input'); inp.type = 'text'; inp.maxLength = 24; inp.autocomplete = 'off';
     inp.placeholder = 'Escribe el sitio'; inp.setAttribute('aria-label', 'Otro sitio: '+etiqueta.toLowerCase());
-    if(actual && UBIC_BASE.indexOf(actual) >= 0){ sel.value = actual; inp.style.display = 'none'; }
+    if(actual && (UBIC_BASE.indexOf(actual) >= 0 || extras.indexOf(actual) >= 0)){ sel.value = actual; inp.style.display = 'none'; }
     else if(actual){ sel.value = '__otra'; inp.value = actual; }
     else { sel.value = ''; inp.style.display = 'none'; }
     let tmr = null;
@@ -16319,6 +16574,38 @@ function buildUbicSelector(fecha, modoForzado){
   };
   if(dividido){ campo(['m'], 'Mañana', 'ubicSel-m'); campo(['t'], 'Tarde', 'ubicSel-t'); }
   else campo(['m','t'], 'Todo el día', 'ubicSel-dia');
+  // Repetir este sitio en más días (sin tener que abrirlos uno a uno)
+  const cp = document.createElement('div'); cp.className = 'ubic-copiar';
+  const cpT = document.createElement('span'); cpT.className = 'ubic-copiar-t'; cpT.textContent = 'Repetir en otros días:';
+  const copiar = (fechas, txt)=>{
+    const e = ubicData()[fecha];
+    if(!e || (!e.m && !e.t)){ showToast('Elige primero dónde estás este día'); return; }
+    puntoDeshacerInicio('Repetir la ubicación del '+formatFechaEs(fecha)+' ('+txt+')');
+    const u = ubicData(); let n = 0;
+    fechas.forEach(f=>{ if(f === fecha) return; const c = {}; if(e.m) c.m = e.m; if(e.t) c.t = e.t; u[f] = c; n++; });
+    ubicCambiado(); puntoDeshacerFin();
+    showToast('Repetido en '+n+' día'+(n !== 1 ? 's' : ''));
+  };
+  const bSem = document.createElement('button'); bSem.type = 'button'; bSem.className = 'day-mini-btn'; bSem.textContent = 'Toda la semana';
+  bSem.title = 'Copia este sitio a los demás días de esa semana (lunes a domingo)';
+  bSem.onclick = ()=>{
+    const dow = new Date(fecha+'T00:00:00').getDay(); // 0 = domingo
+    const lunes = ortoSesSumaDias(fecha, -((dow + 6) % 7));
+    copiar(Array.from({length:7}, (_,k)=> ortoSesSumaDias(lunes, k)), 'toda la semana');
+  };
+  const hIn = document.createElement('input'); hIn.type = 'date'; hIn.min = fecha; hIn.value = ortoSesSumaDias(fecha, 1);
+  hIn.setAttribute('aria-label', 'Repetir hasta el día');
+  const bHasta = document.createElement('button'); bHasta.type = 'button'; bHasta.className = 'day-mini-btn'; bHasta.textContent = 'Hasta el día';
+  bHasta.title = 'Copia este sitio a todos los días desde este hasta el que elijas';
+  bHasta.onclick = ()=>{
+    const hasta = hIn.value;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(hasta) || hasta < fecha){ showToast('Elige un día igual o posterior'); return; }
+    const dias = Math.round((new Date(hasta+'T00:00:00') - new Date(fecha+'T00:00:00')) / 86400000);
+    if(dias > 92){ showToast('Como máximo 3 meses de una vez'); return; }
+    copiar(Array.from({length:dias+1}, (_,k)=> ortoSesSumaDias(fecha, k)), 'hasta el '+formatFechaEs(hasta));
+  };
+  cp.appendChild(cpT); cp.appendChild(bSem); cp.appendChild(bHasta); cp.appendChild(hIn);
+  wrap.appendChild(cp);
   return wrap;
 }
 
@@ -16575,6 +16862,7 @@ function renderPersonalCalMonthBar(){
   nueva.onclick = ()=> openAgendaDayModal(hoyLocalISO());
   acciones.appendChild(nueva);
   bar.appendChild(acciones);
+  { const ur = buildUbicResumen(agendaMonthKey); if(ur) bar.appendChild(ur); }
 }
 
 /* ---- Rejilla y lista del mes ---- */
@@ -18047,6 +18335,7 @@ function renderAll(){
   renderOrto();
   renderNotasArchivo();
   renderRecuperar();
+  renderCambios();
   renderClasesConocimientos();
   renderClasesIngles();
   renderClasesPsico();
@@ -18104,6 +18393,7 @@ const RENDER_PESTANA = {
   progreso(){ renderCiclo(); renderRitmo(); renderFlojos(); renderProgreso(); },
   arrastre(){ renderArrastre(); },
   recuperar(){ renderRecuperar(); },
+  cambios(){ renderCambios(); },
   ajustes(){ renderAjustes(); renderDataSizeBox(); }   // resumen de días/estadísticas (el resto de cajas de Ajustes no depende de los datos)
 };
 function repintarPestana(tab){

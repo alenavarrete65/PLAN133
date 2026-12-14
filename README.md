@@ -845,3 +845,16 @@ Ambos salen resumidos en la celda del calendario (➕ B7 · Leve 5 · Ing 12 · 
 - **Calendario personal → al abrir un día, desplegables «¿Dónde estás?» (Mañana / Tarde)** con YUNQUERA, COIN, MÁLAGA u
   «Otra…» (texto libre). Se guarda en `state.ubicacion = { 'YYYY-MM-DD': {m, t} }` y se ve en un cuadrito junto al número
   del día en «Todo incluido» y en el Calendario personal (un solo cuadro si todo el día es el mismo sitio; «M» y «T» si cambia).
+
+## Pestaña «Cambios a mano», deshacer y ubicación rápida (diciembre 2026)
+
+- **Cambios a mano** (menú, grupo Sistema): lista, con lo más reciente arriba, de todo lo que has ajustado tú:
+  saltos de ortografía/inglés/leves/exámenes, «siguiente vuelta», reinicios de Clases y dónde estás (los días
+  seguidos iguales se juntan). Cada fila tiene «Ver día» y «✕ Quitar». Debajo, las **vueltas inacabadas** con «Retomar».
+- **Deshacer**: aplicar o quitar un salto, repetir una ubicación y quitar/retomar desde Cambios a mano guardan un punto
+  de «Deshacer» (el mismo del reinicio, solo recuerda lo último).
+- **Clases → siguiente vuelta**: Conocimientos, Inglés y Psicotécnicos pasan a la siguiente vuelta (las clases anteriores
+  siguen contando y los temas que iban por detrás muestran las vueltas como ✗ inacabadas). Ortografía y gramática y
+  Seminarios siguen empezando de cero. Marca en `settings.reiniciosClasesVuelta`.
+- **Ubicación**: el desplegable ofrece los sitios que ya escribiste; «Toda la semana» y «Hasta el día» repiten un día
+  en otros; cada calendario muestra bajo la barra del mes cuántos días has estado en cada sitio.
