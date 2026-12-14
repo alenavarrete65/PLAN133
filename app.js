@@ -924,6 +924,10 @@ function normalizeState(){
   if(state.settings.pinHash === undefined) state.settings.pinHash = null;
   // Reinicios por categoría: {graves:['YYYY-MM-DD',…], leves:[…], …}. Ver REINICIO_CATS.
   if(!state.settings.reinicios || typeof state.settings.reinicios !== 'object' || Array.isArray(state.settings.reinicios)) state.settings.reinicios = {};
+  state.settings.saltosIngles = (Array.isArray(state.settings.saltosIngles) ? state.settings.saltosIngles : [])
+    .filter(z=> z && typeof z.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(z.fecha) && parseInt(z.n, 10) >= 1)
+    .map(z=>({fecha:z.fecha, n:parseInt(z.n, 10)}))
+    .sort((a,b)=> a.fecha.localeCompare(b.fecha));
   if(!state.settings.reiniciosVuelta || typeof state.settings.reiniciosVuelta !== 'object' || Array.isArray(state.settings.reiniciosVuelta)) state.settings.reiniciosVuelta = {};
   Object.keys(state.settings.reiniciosVuelta).forEach(ck=>{
     const o = state.settings.reiniciosVuelta[ck], limpio = {};
@@ -2346,11 +2350,11 @@ function freshPlanCarry(){
   Object.keys(BLOCKS).forEach(b=>{ blockTurn[b]=0; azulCount[b]=0; });
   const leveAppear = {};
   for(let i=0;i<LEVES.length;i++) leveAppear[i]=0;
-  return {gIdx:0, mgIdx:0, gSkip:{}, mgSkip:{}, lSkip:{}, iSkip:{}, pSkip:{}, xSkip:{}, oSkip:{}, lIdx:0, iIdx:0, pIdx:0, xIdx:0, oIdx:0, sV:'', sPos:0, sPas:1, sEv:0, sCola:[], blockTurn, azulCount, leveAppear, rs:{}};
+  return {gIdx:0, mgIdx:0, gSkip:{}, mgSkip:{}, lSkip:{}, iSkip:{}, pSkip:{}, xSkip:{}, oSkip:{}, lIdx:0, iIdx:0, pIdx:0, xIdx:0, oIdx:0, sV:'', sPos:0, sPas:1, sEv:0, sSl:0, iSl:0, sCola:[], blockTurn, azulCount, leveAppear, rs:{}};
 }
 function clonePlanCarry(c){
   return {
-    gIdx:c.gIdx, mgIdx:c.mgIdx, gSkip:Object.assign({}, c.gSkip || {}), mgSkip:Object.assign({}, c.mgSkip || {}), lSkip:Object.assign({}, c.lSkip || {}), iSkip:Object.assign({}, c.iSkip || {}), pSkip:Object.assign({}, c.pSkip || {}), xSkip:Object.assign({}, c.xSkip || {}), oSkip:Object.assign({}, c.oSkip || {}), lIdx:c.lIdx, iIdx:c.iIdx, pIdx:c.pIdx, xIdx:(c.xIdx || 0), oIdx:(c.oIdx || 0), sV:(c.sV || ''), sPos:(c.sPos || 0), sPas:(c.sPas || 1), sEv:(c.sEv || 0), sCola:(Array.isArray(c.sCola) ? c.sCola.slice() : []),
+    gIdx:c.gIdx, mgIdx:c.mgIdx, gSkip:Object.assign({}, c.gSkip || {}), mgSkip:Object.assign({}, c.mgSkip || {}), lSkip:Object.assign({}, c.lSkip || {}), iSkip:Object.assign({}, c.iSkip || {}), pSkip:Object.assign({}, c.pSkip || {}), xSkip:Object.assign({}, c.xSkip || {}), oSkip:Object.assign({}, c.oSkip || {}), lIdx:c.lIdx, iIdx:c.iIdx, pIdx:c.pIdx, xIdx:(c.xIdx || 0), oIdx:(c.oIdx || 0), sV:(c.sV || ''), sPos:(c.sPos || 0), sPas:(c.sPas || 1), sEv:(c.sEv || 0), sSl:(c.sSl || 0), iSl:(c.iSl || 0), sCola:(Array.isArray(c.sCola) ? c.sCola.slice() : []),
     blockTurn: Object.assign({}, c.blockTurn),
     azulCount: Object.assign({}, c.azulCount),
     leveAppear: Object.assign({}, c.leveAppear),
@@ -2456,6 +2460,21 @@ function resetCarryVuelta(carry, cat, fecha){
   }
   _reinicioPend[cat+'|'+fecha] = avanzo ? keys : [];
 }
+// «Ya voy por el tema N» de inglés: state.settings.saltosIngles = [{fecha:'YYYY-MM-DD', n}] (ordenado por fecha).
+// Desde esa fecha te toca el tema n y se sigue en orden desde ahí (dentro de la misma vuelta).
+function saltosInglesLista(){
+  const l = state && state.settings && state.settings.saltosIngles;
+  return Array.isArray(l) ? l : [];
+}
+function aplicarSaltosIngles(dayKey, carry){
+  const l = saltosInglesLista();
+  while((carry.iSl || 0) < l.length && dayKey >= l[carry.iSl || 0].fecha){
+    const z = l[carry.iSl || 0];
+    carry.iSl = (carry.iSl || 0) + 1;
+    carry.iIdx = Math.floor((carry.iIdx || 0) / INGLES_TOTAL) * INGLES_TOTAL + Math.max(0, Math.min(z.n, INGLES_TOTAL) - 1);
+    carry.iSkip = {};
+  }
+}
 // Aplica a `carry` los reinicios cuya fecha ya ha llegado (dayKey = «YYYY-MM-DD»). Cada fecha se aplica una sola vez.
 function aplicarReiniciosCarry(dayKey, carry){
   const r = reiniciosPorCat(), modos = reiniciosVueltaPorCat();
@@ -2506,6 +2525,10 @@ function ortoSesInit(){
       cre: (typeof x.cre==='string' && /^\d{4}-\d{2}-\d{2}$/.test(x.cre)) ? x.cre : undefined
     }));
     if(!v.sesiones.length) v.sesiones.push({id:ortoSesNuevoId(), nombre:'', alta:v.desde});
+    v.saltos = (Array.isArray(v.saltos) ? v.saltos : [])
+      .filter(z=> z && typeof z.fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(z.fecha) && z.fecha >= v.desde && parseInt(z.n, 10) >= 1)
+      .map(z=>({fecha:z.fecha, n:parseInt(z.n, 10)}))
+      .sort((a,b)=> a.fecha.localeCompare(b.fecha));
     let previa = v.desde; // una sesión nunca puede estar disponible antes que la anterior
     v.sesiones.forEach(x=>{ if(x.alta < previa) x.alta = previa; previa = x.alta; });
   });
@@ -2523,9 +2546,17 @@ function ortoSesPaso(vueltas, carry, dayKey, hecho){
   for(let i=0;i<vueltas.length;i++){ if(vueltas[i].desde <= dayKey) vi = i; }
   if(vi < 0) return null;
   const v = vueltas[vi];
-  if(carry.sV !== v.desde){ carry.sV = v.desde; carry.sPos = 0; carry.sPas = 1; carry.sEv = 0; carry.sCola = []; } // empieza la vuelta del profesor
+  if(carry.sV !== v.desde){ carry.sV = v.desde; carry.sPos = 0; carry.sPas = 1; carry.sEv = 0; carry.sSl = 0; carry.sCola = []; } // empieza la vuelta del profesor
   const lista = v.sesiones.filter(x=> !x.alta || x.alta <= dayKey);
   if(!lista.length) return null;
+  // Saltos manuales («voy por la sesión N»): desde esa fecha te toca esa sesión y se sigue en orden desde ahí.
+  const saltos = Array.isArray(v.saltos) ? v.saltos : [];
+  while((carry.sSl || 0) < saltos.length && saltos[carry.sSl || 0].fecha <= dayKey){
+    const sl = saltos[carry.sSl || 0];
+    carry.sSl = (carry.sSl || 0) + 1;
+    carry.sPos = Math.max(0, Math.min(sl.n - 1, lista.length - 1));
+    carry.sCola = [];
+  }
   if(carry.sPos >= lista.length){ carry.sPos = 0; carry.sPas++; }  // se acabaron: otra vez desde la 1
   // ¿Han llegado sesiones nuevas desde el último día de estudio?
   let k = 0;
@@ -2636,6 +2667,7 @@ function computePlan(){
       const isMonWed = (jsDow===1 || jsDow===3);
       const dayKey = k + '-' + pad2(d);
       aplicarReiniciosCarry(dayKey, carry); // reinicios por categoría que empiezan hoy (o antes)
+      aplicarSaltosIngles(dayKey, carry);   // «ya voy por el tema N» de inglés
       if(dayKey === _hoyAd){
         const sm = o=> Object.keys(o || {}).reduce((a,q)=> a + (o[q] > 0 ? o[q] : 0), 0);
         _adelStats = {bloques: sm(carry.gSkip) + sm(carry.mgSkip), leves: sm(carry.lSkip), ingles: sm(carry.iSkip), psico: sm(carry.pSkip), iexam: sm(carry.xSkip), oexam: sm(carry.oSkip)};
@@ -3031,6 +3063,7 @@ function empezarPlanningDeNuevo(mk, d){
   state.baremoAdelantoNotas = {}; state.baremoAdelantoNo = {};
   state.baremoAdelanto = {}; // lo adelantado en días de baremo también (los repasos extra, como los apuntes, se conservan)
   state.settings.reiniciosVuelta = {};
+  state.settings.saltosIngles = [];
   state.settings.reinicios = {}; // el reinicio completo ya parte de cero: los reinicios por categoría anteriores sobran
   state.settings.reiniciosClases = {}; // (y el calendario de clases queda vacío, así que sus reinicios también sobran)
 
@@ -5601,6 +5634,53 @@ function buildElegirBloqueUI(d, info, fechaISO){
   wrap.appendChild(nota);
   return wrap;
 }
+// Salto desde la ficha de un día del calendario: «desde este día me toca la sesión/tema N» (ortografía o inglés).
+// Devuelve un texto de error, o '' si se ha guardado.
+function aplicarSaltoDia(tipo, fecha, n){
+  if(!(n >= 1)) return 'Pon un número válido.';
+  if(tipo === 'orto'){
+    ortoSesInit();
+    const vs = state.ortoSesiones.vueltas;
+    let v = null; vs.forEach(x=>{ if(x.desde <= fecha) v = x; });
+    if(!v) return 'La sesión diaria todavía no había empezado ese día.';
+    const disp = v.sesiones.filter(x=> x.alta <= fecha).length;
+    if(n > disp) return 'Ese día solo hay '+disp+' sesiones disponibles.';
+    v.saltos = (v.saltos || []).filter(z=> z.fecha !== fecha);
+    v.saltos.push({fecha, n});
+    v.saltos.sort((a,b)=> a.fecha.localeCompare(b.fecha));
+  } else {
+    if(n > INGLES_TOTAL) return 'Pon un tema entre 1 y '+INGLES_TOTAL+'.';
+    const l = (state.settings.saltosIngles || []).filter(z=> z.fecha !== fecha);
+    l.push({fecha, n});
+    l.sort((a,b)=> a.fecha.localeCompare(b.fecha));
+    state.settings.saltosIngles = l;
+  }
+  return '';
+}
+// Pequeño control bajo la tarea ORT/INGLÉS de la ficha del día.
+function buildSaltoDia(tipo, d, fechaISO, actual){
+  const esOrto = (tipo === 'orto');
+  const wrap = document.createElement('div'); wrap.style.cssText = 'margin:-4px 0 10px 4px;';
+  const abrir = document.createElement('button'); abrir.type = 'button'; abrir.className = 'day-mini-btn';
+  abrir.textContent = esOrto ? '↪ Ir a otra sesión desde este día' : '↪ Ir a otro tema desde este día';
+  abrir.title = 'Si por tu cuenta has avanzado más, dile a cuál te toca y el plan sigue desde ahí';
+  const caja = document.createElement('div'); caja.style.cssText = 'display:none;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;';
+  const nIn = document.createElement('input'); nIn.type = 'number'; nIn.min = '1'; nIn.style.width = '72px';
+  nIn.value = actual ? String(actual) : '1'; nIn.setAttribute('aria-label', esOrto ? 'Sesión que te toca este día' : 'Tema que te toca este día');
+  const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'tick-add'; ok.textContent = 'Aplicar';
+  const nota = document.createElement('span'); nota.style.cssText = 'font-family:var(--font-mono);font-size:11px;color:var(--muted);';
+  nota.textContent = 'Este día te toca la '+(esOrto ? 'sesión' : 'tema')+' que pongas y se sigue en orden. Si ya hiciste la 10, pon la 11.';
+  ok.onclick = ()=>{
+    const err = aplicarSaltoDia(tipo, fechaISO, parseInt(nIn.value, 10));
+    if(err){ alert(err); return; }
+    invalidatePlan(); scheduleSave(); renderAll();
+    openDayModal(d, (computePlan()[currentMonthKey] || {})[d] || {});
+  };
+  abrir.onclick = ()=>{ caja.style.display = (caja.style.display === 'none') ? 'flex' : 'none'; if(caja.style.display !== 'none') nIn.focus(); };
+  caja.appendChild(nIn); caja.appendChild(ok); caja.appendChild(nota);
+  wrap.appendChild(abrir); wrap.appendChild(caja);
+  return wrap;
+}
 function openDayModal(d, info, modo){
   if(modo){ diaModalModo = modo; _secAbiertas = {}; if(modo==='tiempos') _secAbiertas['Tareas del día'] = true; } // abrir un día desde el calendario: todo cerrado (salvo las tareas en el calendario de tiempos)
   const verTiempo = (diaModalModo==='todo' || diaModalModo==='tiempos');
@@ -5676,6 +5756,7 @@ function openDayModal(d, info, modo){
       }
       if(info.inglesNum){
         addModalRow(sb, 'tag-ing', 'INGLÉS', 'Tema '+info.inglesNum+' / '+INGLES_TOTAL, {monthKey:currentMonthKey, day:d, stream:'ingles', checked:dticks.ingles}, {key:'ingles-'+info.inglesNum, maxNota:GROUP_MAX_NOTA['Inglés']}, fechaISO, 'ingles');
+        sb.appendChild(buildSaltoDia('ingles', d, fechaISO, info.inglesNum));
       }
       if(info.diaTipo === 'examenes'){
         // Lunes, miércoles y viernes: carpeta «Exámenes oficiales» con los tres exámenes.
@@ -5691,7 +5772,10 @@ function openDayModal(d, info, modo){
         if(info.entreno) addModalRow(sb, 'tag-entreno', 'ENTRENO', 'Día de entreno físico', {monthKey:currentMonthKey, day:d, stream:'entreno', checked:dticks.entreno}, null, fechaISO, 'entreno');
         if(info.psico) addModalRow(sb, 'tag-psico', 'EXAMEN PSICOTÉCNICO', info.psico, {monthKey:currentMonthKey, day:d, stream:'psico', checked:dticks.psico}, {key:'psico-'+info.psicoIdx, maxNota:GROUP_MAX_NOTA['Psicotécnicos']}, fechaISO, 'psico');
       }
-      if(info.diaTipo !== 'examenes') addOrtoGramRow(sb, {monthKey:currentMonthKey, day:d, stream:'orto', checked:dticks.orto}, fechaISO, info.ortoSes);
+      if(info.diaTipo !== 'examenes'){
+        addOrtoGramRow(sb, {monthKey:currentMonthKey, day:d, stream:'orto', checked:dticks.orto}, fechaISO, info.ortoSes);
+        if(info.ortoSes) sb.appendChild(buildSaltoDia('orto', d, fechaISO, info.ortoSes.n));
+      }
     }catch(err){
       // Pase lo que pase con las tareas del día, las notas siguen funcionando: el aviso es
       // solo para saber que ahí ha fallado algo.
@@ -7954,11 +8038,55 @@ function renderLeves(){
 }
 function renderIngles(){
   renderFlatSection('inglesHost', 'ingles', 'Inglés (ciclo 1–'+INGLES_TOTAL+') · visto / no visto', 'Inglés', (grid)=>{
+    grid.appendChild(buildInglesSalto());
     for(let i=1;i<=INGLES_TOTAL;i++){
       const key = 'ingles-'+i;
       grid.appendChild(buildFlatItem(key, 'Inglés', 'Tema '+i, `<span class="fi-name">Tema ${i}</span>`));
     }
   });
+}
+// «Ya voy por otro tema»: has avanzado por tu cuenta y quieres que el plan siga desde ahí.
+function buildInglesSalto(){
+  const hoy = hoyLocalISO();
+  const plan = computePlan();
+  const hp = hoy.split('-');
+  const infoHoy = (plan[hp[0]+'-'+hp[1]] && plan[hp[0]+'-'+hp[1]][parseInt(hp[2], 10)]) || null;
+  const caja = document.createElement('div'); caja.style.cssText = 'grid-column:1 / -1;border:1px solid var(--line);border-radius:2px;padding:10px;margin-bottom:10px;';
+  const th = document.createElement('div'); th.className = 'clase-info-total'; th.style.marginBottom = '6px'; th.textContent = '📌 Ya voy por otro tema';
+  caja.appendChild(th);
+  const lh = document.createElement('div'); lh.style.cssText = 'font-size:14px;margin-bottom:8px;';
+  lh.innerHTML = '<strong>Hoy:</strong> '+(infoHoy && infoHoy.inglesNum ? 'Tema '+infoHoy.inglesNum : 'sin tema de inglés (hoy no toca o no es día de estudio).');
+  caja.appendChild(lh);
+  const fila = document.createElement('div'); fila.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;';
+  const cw = (txt, el)=>{ const w = document.createElement('label'); w.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-family:var(--font-mono);font-size:11px;color:var(--muted);'; w.appendChild(document.createTextNode(txt)); w.appendChild(el); return w; };
+  const nIn = document.createElement('input'); nIn.type = 'number'; nIn.min = '1'; nIn.max = String(INGLES_TOTAL); nIn.style.width = '72px';
+  nIn.value = (infoHoy && infoHoy.inglesNum) ? String(infoHoy.inglesNum) : '1'; nIn.setAttribute('aria-label', 'Tema de inglés que te toca');
+  const fIn = document.createElement('input'); fIn.type = 'date'; fIn.value = hoy; fIn.setAttribute('aria-label', 'Desde qué día');
+  const go = document.createElement('button'); go.type = 'button'; go.className = 'tick-add'; go.textContent = 'Ir a ese tema';
+  go.onclick = ()=>{
+    const n = parseInt(nIn.value, 10);
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(fIn.value) ? fIn.value : hoy;
+    if(!(n >= 1 && n <= INGLES_TOTAL)){ alert('Pon un tema entre 1 y '+INGLES_TOTAL+'.'); return; }
+    if(fecha < hoy && !confirm('Es un día pasado: el calendario de inglés cambiará también desde el '+formatFechaEs(fecha)+'. ¿Seguir?')) return;
+    const l = (state.settings.saltosIngles || []).filter(z=> z.fecha !== fecha);
+    l.push({fecha, n});
+    l.sort((a,b)=> a.fecha.localeCompare(b.fecha));
+    state.settings.saltosIngles = l;
+    invalidatePlan(); scheduleSave(); renderAll();
+  };
+  fila.appendChild(cw('Me toca el tema', nIn)); fila.appendChild(cw('Desde el día', fIn)); fila.appendChild(go);
+  caja.appendChild(fila);
+  const ay = document.createElement('div'); ay.style.cssText = 'font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-top:6px;';
+  ay.textContent = 'Desde ese día te toca ese tema y se sigue en orden. Si ya diste el 10, pon el 11. Los días anteriores no cambian.';
+  caja.appendChild(ay);
+  (state.settings.saltosIngles || []).forEach((z, zi)=>{
+    const r = document.createElement('div'); r.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;';
+    const t = document.createElement('span'); t.textContent = 'Desde el '+formatFechaEs(z.fecha)+': tema '+z.n;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'vuelta-del'; x.textContent = '✕ Quitar'; x.title = 'Quita este ajuste y el plan vuelve a seguir su orden normal';
+    x.onclick = ()=>{ state.settings.saltosIngles.splice(zi, 1); invalidatePlan(); scheduleSave(); renderAll(); };
+    r.appendChild(t); r.appendChild(x); caja.appendChild(r);
+  });
+  return caja;
 }
 function renderIexam(){
   renderFlatSection('iexamHost', 'iexam', 'Exámenes de inglés (ciclo de '+INGLES_EXAMS.length+') · notas sobre 20', 'Examen inglés', (grid)=>{
@@ -8175,6 +8303,15 @@ function computeArrastreData(asOfDayKey, acumulado){
     li.n++;
     return li.lap;
   }
+  let saltosIngHechos = 0;
+  function aplicarSaltosArrastre(dayKey){
+    const l = saltosInglesLista();
+    while(saltosIngHechos < l.length && dayKey >= l[saltosIngHechos].fecha){
+      const z = l[saltosIngHechos++];
+      lq.iIdx = Math.floor((lq.iIdx || 0) / INGLES_TOTAL) * INGLES_TOTAL + Math.max(0, Math.min(z.n, INGLES_TOTAL) - 1);
+      lq.iSkip = {};
+    }
+  }
   function aplicarReiniciosArrastre(dayKey){
     const modosR = reiniciosVueltaPorCat();
     // «Siguiente vuelta»: el contador salta al principio de la vuelta siguiente (true si había una vuelta en curso).
@@ -8270,6 +8407,7 @@ function computeArrastreData(asOfDayKey, acumulado){
       // ya cerrados, es decir, estrictamente anteriores a hoy).
       if(dayKey >= todayKey) break outer;
       aplicarReiniciosArrastre(dayKey);
+      aplicarSaltosArrastre(dayKey);
       const status = days[d] || 'ESTUDIO';
       if(status !== 'ESTUDIO'){
         if(status === 'BAREMO'){ const selA = baremoAdelantoDe(dayKey); if(selA) arrastreAdelanto(selA, dayKey); }
@@ -9286,6 +9424,45 @@ function renderOrtoSesionesCard(body){
     const lp = document.createElement('div'); lp.style.cssText='font-family:var(--font-mono);font-size:12px;color:var(--muted);margin-bottom:10px;';
     lp.textContent = 'Próximos días: '+prox.join(' · ');
     card.appendChild(lp);
+  }
+
+  // ---- «Ya voy por otra sesión»: tú has avanzado por tu cuenta y quieres que el plan siga desde ahí ----
+  {
+    const caja = document.createElement('div'); caja.style.cssText = 'border:1px solid var(--line);border-radius:2px;padding:10px;margin:8px 0 12px;';
+    const th = document.createElement('div'); th.className = 'clase-info-total'; th.style.marginBottom = '6px'; th.textContent = '📌 Ya voy por otra sesión';
+    caja.appendChild(th);
+    const fila = document.createElement('div'); fila.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;';
+    const cw = (txt, el)=>{ const w = document.createElement('label'); w.style.cssText = 'display:flex;flex-direction:column;gap:2px;font-family:var(--font-mono);font-size:11px;color:var(--muted);'; w.appendChild(document.createTextNode(txt)); w.appendChild(el); return w; };
+    const nIn = document.createElement('input'); nIn.type = 'number'; nIn.min = '1'; nIn.max = String(vAct.sesiones.length); nIn.style.width = '72px';
+    nIn.value = hoySes ? String(hoySes.n) : '1'; nIn.setAttribute('aria-label', 'Sesión que te toca');
+    const fIn2 = document.createElement('input'); fIn2.type = 'date'; fIn2.value = hoy; fIn2.min = vAct.desde; fIn2.setAttribute('aria-label', 'Desde qué día');
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'tick-add'; go.textContent = 'Ir a esa sesión';
+    go.onclick = ()=>{
+      const n = parseInt(nIn.value, 10);
+      const fecha = /^\d{4}-\d{2}-\d{2}$/.test(fIn2.value) ? fIn2.value : hoy;
+      if(!(n >= 1)){ alert('Pon el número de la sesión que te toca.'); return; }
+      if(fecha < vAct.desde){ alert('Tiene que ser desde el inicio de esta vuelta ('+vAct.desde+') o después.'); return; }
+      const disponibles = vAct.sesiones.filter(x=> x.alta <= fecha).length;
+      if(n > disponibles){ alert('Ese día solo hay '+disponibles+' sesiones disponibles. Si falta alguna, añádela arriba primero.'); return; }
+      if(fecha < hoy && !confirm('Es un día pasado: el calendario de ORT cambiará también desde el '+formatFechaEs(fecha)+'. ¿Seguir?')) return;
+      vAct.saltos = (vAct.saltos || []).filter(z=> z.fecha !== fecha);
+      vAct.saltos.push({fecha, n});
+      vAct.saltos.sort((a,b)=> a.fecha.localeCompare(b.fecha));
+      ortoSesCambio();
+    };
+    fila.appendChild(cw('Me toca la sesión', nIn)); fila.appendChild(cw('Desde el día', fIn2)); fila.appendChild(go);
+    caja.appendChild(fila);
+    const ay = document.createElement('div'); ay.style.cssText = 'font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-top:6px;';
+    ay.textContent = 'Desde ese día te toca esa sesión y se sigue en orden. Si ya hiciste la 10, pon la 11. Los días anteriores no cambian.';
+    caja.appendChild(ay);
+    (vAct.saltos || []).forEach((z, zi)=>{
+      const r = document.createElement('div'); r.style.cssText = 'display:flex;align-items:center;gap:8px;margin-top:6px;font-size:13px;';
+      const t = document.createElement('span'); t.textContent = 'Desde el '+formatFechaEs(z.fecha)+': sesión '+z.n;
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'vuelta-del'; x.textContent = '✕ Quitar'; x.title = 'Quita este ajuste y el plan vuelve a seguir su orden normal';
+      x.onclick = ()=>{ vAct.saltos.splice(zi, 1); ortoSesCambio(); };
+      r.appendChild(t); r.appendChild(x); caja.appendChild(r);
+    });
+    card.appendChild(caja);
   }
 
   const add = document.createElement('div'); add.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin:8px 0;';
